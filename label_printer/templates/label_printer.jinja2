@@ -1,0 +1,289 @@
+{% import "components/ui/index.jinja2" as ui %}
+{% set field_cls = "w-full bg-slate-950/60 border border-white/10 px-3 py-2 text-sm text-white focus:outline-none focus:border-white/30" %}
+{% set btn_cls = "px-3 py-2 text-sm border border-white/10 bg-slate-900/60 text-white hover:border-white/30 disabled:opacity-40" %}
+<style>
+  #lpPrintArea { display: none; }
+  @media print {
+    body > *:not(#lpPrintArea) { display: none !important; }
+    #lpPrintArea { display: block !important; }
+    #lpPrintArea svg { display: block; page-break-after: always; break-after: page; }
+  }
+</style>
+<main class="w-full p-5 sm:p-6 lg:p-8 flex-1 flex flex-col gap-5">
+  {% call ui.sticky_bar() %}
+    {{ ui.page_header(title=_('Label printer'), subtitle=_('Print product labels on the printer connected to this computer'), icon='ti ti-printer') }}
+  {% endcall %}
+
+  <div class="grid gap-5 lg:grid-cols-2">
+    <div class="flex flex-col gap-5">
+      <section class="bg-slate-900/60 border border-white/10 p-5 flex flex-col gap-3">
+        <label class="flex flex-col gap-1 text-xs text-slate-400">{{ _('Search product (name, SKU or barcode)') }}
+          <input id="lpSearch" class="{{ field_cls }}" type="search" autocomplete="off">
+        </label>
+        <ul id="lpResults" class="flex flex-col divide-y divide-white/5 max-h-64 overflow-y-auto text-sm"></ul>
+      </section>
+
+      <form id="lpForm" class="bg-slate-900/60 border border-white/10 p-5 grid grid-cols-2 gap-4" novalidate>
+        <label class="col-span-2 flex flex-col gap-1 text-xs text-slate-400">{{ _('Name') }}
+          <input id="lpName" class="{{ field_cls }}" maxlength="150">
+        </label>
+        <label class="flex flex-col gap-1 text-xs text-slate-400">{{ _('Variant') }}
+          <input id="lpVariant" class="{{ field_cls }}" maxlength="150">
+        </label>
+        <label class="flex flex-col gap-1 text-xs text-slate-400">{{ _('Size') }}
+          <input id="lpSize" class="{{ field_cls }}" maxlength="50">
+        </label>
+        <label class="flex flex-col gap-1 text-xs text-slate-400">{{ _('Barcode or SKU') }}
+          <input id="lpCode" class="{{ field_cls }}" maxlength="64" autocomplete="off">
+        </label>
+        <label class="flex flex-col gap-1 text-xs text-slate-400">{{ _('SKU') }}
+          <input id="lpSku" class="{{ field_cls }}" maxlength="100">
+        </label>
+        <label class="flex flex-col gap-1 text-xs text-slate-400">{{ _('Price (€)') }}
+          <input id="lpPrice" class="{{ field_cls }}" inputmode="decimal" autocomplete="off">
+        </label>
+        <label class="flex flex-col gap-1 text-xs text-slate-400">{{ _('Copies') }}
+          <input id="lpCopies" class="{{ field_cls }}" type="number" min="1" max="100" value="1">
+        </label>
+        <label class="flex flex-col gap-1 text-xs text-slate-400">{{ _('Width (mm)') }}
+          <input id="lpWidth" class="{{ field_cls }}" type="number" min="20" max="120" step="1" value="50">
+        </label>
+        <label class="flex flex-col gap-1 text-xs text-slate-400">{{ _('Height (mm)') }}
+          <input id="lpHeight" class="{{ field_cls }}" type="number" min="15" max="200" step="1" value="30">
+        </label>
+        <label class="flex flex-col gap-1 text-xs text-slate-400">{{ _('Code type') }}
+          <select id="lpCodeType" class="{{ field_cls }}">
+            <option value="barcode">{{ _('Barcode (EAN-13 / Code 128)') }}</option>
+            <option value="qr">{{ _('QR code') }}</option>
+          </select>
+        </label>
+        <label class="flex flex-col gap-1 text-xs text-slate-400">{{ _('Printer resolution') }}
+          <select id="lpDpi" class="{{ field_cls }}">
+            <option value="203">203 dpi</option>
+            <option value="300">300 dpi</option>
+            <option value="600">600 dpi</option>
+          </select>
+        </label>
+      </form>
+    </div>
+
+    <div class="flex flex-col gap-5">
+      <section class="bg-slate-900/60 border border-white/10 p-5 flex flex-col gap-3 items-start">
+        <h2 class="text-xs uppercase tracking-wide text-slate-400">{{ _('Preview') }}</h2>
+        <div id="lpPreview" class="bg-white p-2 max-w-full overflow-auto"></div>
+      </section>
+
+      <section class="bg-slate-900/60 border border-white/10 p-5 flex flex-col gap-3">
+        <label class="flex flex-col gap-1 text-xs text-slate-400">{{ _('Connection') }}
+          <select id="lpMode" class="{{ field_cls }}">
+            <option value="usb">{{ _('Thermal printer via USB (direct, ZPL/BPL-Z)') }}</option>
+            <option value="system">{{ _('System printer (browser print dialog)') }}</option>
+          </select>
+        </label>
+        <div id="lpUsbRow" class="flex flex-wrap items-center gap-2">
+          <button type="button" id="lpPair" class="{{ btn_cls }}">{{ _('Choose USB printer') }}</button>
+          <span id="lpUsbName" class="text-xs text-slate-400">{{ _('No printer selected') }}</span>
+        </div>
+        <p id="lpUsbUnsupported" class="hidden text-xs text-amber-400">{{ _('This browser does not support WebUSB. Use Chrome, Edge or Chromium, or the system printer option.') }}</p>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" id="lpPrint" class="{{ btn_cls }} font-bold">{{ _('Print') }}</button>
+          <button type="button" id="lpShowZpl" class="{{ btn_cls }}">{{ _('Show printer code') }}</button>
+        </div>
+        <p id="lpStatus" class="hidden text-xs" aria-live="polite"></p>
+        <pre id="lpZpl" class="hidden text-xs text-slate-300 bg-slate-950/60 border border-white/10 p-3 overflow-auto"></pre>
+      </section>
+    </div>
+  </div>
+</main>
+<div id="lpPrintArea" aria-hidden="true"></div>
+
+<script nonce="{{ script_nonce() }}">
+{% include "label_printer/templates/_engine.js" %}
+</script>
+<script nonce="{{ script_nonce() }}">
+  (function () {
+    "use strict";
+    const $ = (id) => document.getElementById(id);
+    const M = {
+      noPrinter: "{{ _('No printer selected') }}",
+      choosePrinter: "{{ _('Choose a USB printer first.') }}",
+      sent: "{{ _('Labels sent to the printer.') }}",
+      noResults: "{{ _('No products found.') }}",
+      invalidPrice: "{{ _('Enter a valid price.') }}",
+      noUsb: "{{ _('This browser does not support WebUSB. Use Chrome, Edge or Chromium, or the system printer option.') }}",
+      noEndpoint: "{{ _('The selected device has no writable printer endpoint.') }}"
+    };
+    const store = {
+      get: (k, d) => { try { return localStorage.getItem("lp." + k) ?? d; } catch (_) { return d; } },
+      set: (k, v) => { try { localStorage.setItem("lp." + k, v); } catch (_) {} }
+    };
+
+    // ---- settings persisted per browser ----
+    const persisted = { lpWidth: "50", lpHeight: "30", lpDpi: "203", lpCodeType: "barcode", lpMode: "usb" };
+    Object.keys(persisted).forEach((id) => {
+      $(id).value = store.get(id, persisted[id]);
+      $(id).addEventListener("change", () => store.set(id, $(id).value));
+    });
+
+    // ---- label model ----
+    const parsePrice = (raw) => {
+      const v = raw.trim().replace(/\s/g, "").replace(",", ".");
+      if (v === "") return null;
+      return /^\d*\.?\d+$/.test(v) ? Math.round(Number(v) * 100) : NaN;
+    };
+    const readLabel = () => ({
+      name: $("lpName").value, variant: $("lpVariant").value, size: $("lpSize").value,
+      code: ($("lpCode").value.trim() || $("lpSku").value.trim()), sku: $("lpSku").value, priceCents: parsePrice($("lpPrice").value)
+    });
+    const readJob = () => ({
+      widthMm: Number($("lpWidth").value), heightMm: Number($("lpHeight").value), copies: Number($("lpCopies").value),
+      dpi: Number($("lpDpi").value), codeType: $("lpCodeType").value
+    });
+    function qrMatrix(text) {
+      if (typeof qrcode !== "function") return null;
+      const qr = qrcode(0, "M"); qr.addData(text); qr.make();
+      const n = qr.getModuleCount();
+      return Array.from({ length: n }, (_, r) => Array.from({ length: n }, (_, c) => qr.isDark(r, c)));
+    }
+    function svgFor(label, job) {
+      return LabelEngine.labelSvg(label, job, job.codeType === "qr" ? qrMatrix(label.code) : null);
+    }
+    function status(msg, isError) {
+      const el = $("lpStatus");
+      el.textContent = msg; el.className = "text-xs " + (isError ? "text-red-400" : "text-emerald-400");
+    }
+
+    // ---- preview ----
+    function renderPreview() {
+      const label = readLabel(), job = readJob();
+      try {
+        if (Number.isNaN(label.priceCents)) throw new Error(M.invalidPrice);
+        LabelEngine.validate(label, { ...job, copies: 1 });
+        $("lpPreview").innerHTML = svgFor(label, job);
+        $("lpStatus").className = "hidden";
+      } catch (e) { $("lpPreview").innerHTML = ""; status(e.message, true); }
+    }
+    $("lpForm").addEventListener("input", renderPreview);
+    $("lpForm").addEventListener("submit", (e) => e.preventDefault());
+
+    // ---- product search (backoffice API, same-origin session) ----
+    let searchTimer = null, searchSeq = 0;
+    function variantsOf(p) {
+      const base = p.display_name || p.name;
+      const rows = (p.variants || []).filter((v) => v.sku || v.barcode);
+      return rows.map((v) => ({
+        name: base, variant: p.variants.length > 1 ? v.name : "", size: "",
+        code: v.barcode || v.sku || "", sku: v.sku || "",
+        priceCents: Math.round((v.price != null ? v.price : p.price) * 100)
+      }));
+    }
+    function fill(l) {
+      $("lpName").value = l.name; $("lpVariant").value = l.variant; $("lpSize").value = l.size;
+      $("lpCode").value = l.code; $("lpSku").value = l.sku;
+      $("lpPrice").value = l.priceCents == null ? "" : (l.priceCents / 100).toFixed(2).replace(".", ",");
+      renderPreview();
+    }
+    async function search(term) {
+      const seq = ++searchSeq, list = $("lpResults");
+      if (term.length < 2) { list.innerHTML = ""; return; }
+      const { ok, data } = await ZenUI.api.request("/api/v1/products/?limit=15&active_only=true&search=" + encodeURIComponent(term));
+      if (seq !== searchSeq) return;
+      list.innerHTML = "";
+      const labels = ok && data ? data.items.flatMap(variantsOf) : [];
+      if (!labels.length) { const li = document.createElement("li"); li.className = "py-2 text-slate-400"; li.textContent = M.noResults; list.appendChild(li); return; }
+      labels.forEach((l) => {
+        const li = document.createElement("li"), b = document.createElement("button");
+        b.type = "button"; b.className = "w-full text-left py-2 hover:bg-white/5 px-1";
+        b.textContent = [l.name, l.variant, l.code].filter(Boolean).join(" · ");
+        b.addEventListener("click", () => fill(l));
+        li.appendChild(b); list.appendChild(li);
+      });
+    }
+    $("lpSearch").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => search($("lpSearch").value.trim()), 250); });
+
+    // ---- USB (WebUSB, raw ZPL to the printer's bulk OUT endpoint) ----
+    const hasUsb = !!navigator.usb;
+    let device = null;
+    function showDevice() { $("lpUsbName").textContent = device ? (device.productName || "USB") + (device.manufacturerName ? " · " + device.manufacturerName : "") : M.noPrinter; }
+    function syncMode() {
+      const usb = $("lpMode").value === "usb";
+      $("lpUsbRow").classList.toggle("hidden", !usb);
+      $("lpUsbUnsupported").classList.toggle("hidden", !(usb && !hasUsb));
+      $("lpShowZpl").classList.toggle("hidden", !usb);
+      if (!usb) $("lpZpl").classList.add("hidden");
+    }
+    $("lpMode").addEventListener("change", syncMode); syncMode();
+
+    async function restoreDevice() {
+      if (!hasUsb) return;
+      try {
+        const saved = JSON.parse(store.get("usb", "null"));
+        if (!saved) return;
+        const list = await navigator.usb.getDevices();
+        device = list.find((d) => d.vendorId === saved.v && d.productId === saved.p) || null;
+        showDevice();
+      } catch (_) {}
+    }
+    $("lpPair").addEventListener("click", async () => {
+      if (!hasUsb) { status(M.noUsb, true); return; }
+      try {
+        device = await navigator.usb.requestDevice({ filters: [] });
+        store.set("usb", JSON.stringify({ v: device.vendorId, p: device.productId }));
+        showDevice();
+      } catch (e) { if (e.name !== "NotFoundError") status(e.message, true); }
+    });
+    async function sendUsb(text) {
+      if (!hasUsb) throw new Error(M.noUsb);
+      if (!device) throw new Error(M.choosePrinter);
+      if (!device.opened) await device.open();
+      if (!device.configuration) await device.selectConfiguration(1);
+      let target = null;
+      for (const itf of device.configuration.interfaces) {
+        for (const alt of itf.alternates) {
+          const ep = alt.endpoints.find((e) => e.direction === "out" && e.type === "bulk");
+          // Prefer the printer class (7); otherwise take the first interface with a bulk OUT endpoint.
+          if (ep && (!target || alt.interfaceClass === 7)) target = { itf: itf.interfaceNumber, alt: alt.alternateSetting, ep: ep.endpointNumber };
+        }
+      }
+      if (!target) throw new Error(M.noEndpoint);
+      await device.claimInterface(target.itf);
+      try {
+        if (target.alt) await device.selectAlternateInterface(target.itf, target.alt);
+        const bytes = new TextEncoder().encode(text);
+        for (let i = 0; i < bytes.length; i += 4096) await device.transferOut(target.ep, bytes.slice(i, i + 4096));
+      } finally { try { await device.releaseInterface(target.itf); } catch (_) {} }
+    }
+
+    // ---- system printer: labels rendered in-page, sized via @page, then window.print() ----
+    function printSystem(label, job) {
+      const area = $("lpPrintArea"), svg = svgFor(label, job);
+      area.innerHTML = Array(job.copies).fill(svg).join("");
+      const css = document.createElement("style");
+      css.textContent = `@page { size: ${job.widthMm}mm ${job.heightMm}mm; margin: 0; }`;
+      document.head.appendChild(css);
+      const cleanup = () => { css.remove(); area.innerHTML = ""; window.removeEventListener("afterprint", cleanup); };
+      window.addEventListener("afterprint", cleanup);
+      window.print();
+    }
+
+    // ---- actions ----
+    $("lpPrint").addEventListener("click", async () => {
+      const label = readLabel(), job = readJob();
+      try {
+        if (Number.isNaN(label.priceCents)) throw new Error(M.invalidPrice);
+        LabelEngine.validate(label, job);
+        if ($("lpMode").value === "usb") { await sendUsb(LabelEngine.buildZpl(label, job)); status(M.sent, false); }
+        else printSystem(label, job);
+      } catch (e) { status(e.message, true); }
+    });
+    $("lpShowZpl").addEventListener("click", () => {
+      try {
+        const label = readLabel(); if (Number.isNaN(label.priceCents)) throw new Error(M.invalidPrice);
+        $("lpZpl").textContent = LabelEngine.buildZpl(label, readJob());
+        $("lpZpl").classList.toggle("hidden");
+      } catch (e) { status(e.message, true); }
+    });
+
+    restoreDevice(); renderPreview();
+  })();
+</script>
