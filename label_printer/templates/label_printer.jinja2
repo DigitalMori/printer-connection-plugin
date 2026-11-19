@@ -76,10 +76,24 @@
       <section class="bg-slate-900/60 border border-white/10 p-5 flex flex-col gap-3">
         <label class="flex flex-col gap-1 text-xs text-slate-400">{{ _('Connection') }}
           <select id="lpMode" class="{{ field_cls }}">
+            <option value="bridge">{{ _('Network printer (print bridge)') }}</option>
             <option value="usb">{{ _('Thermal printer via USB (direct, ZPL/BPL-Z)') }}</option>
             <option value="system">{{ _('System printer (browser print dialog)') }}</option>
           </select>
         </label>
+        <div id="lpBridgeRow" class="flex flex-col gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="lpBridgeOpen" class="{{ btn_cls }}">{{ _('Connect print bridge') }}</button>
+            <span id="lpBridgeState" class="text-xs text-slate-400">{{ _('Bridge not connected') }}</span>
+          </div>
+          <label class="flex flex-col gap-1 text-xs text-slate-400">{{ _('Network printer') }}
+            <select id="lpBridgePrinter" class="{{ field_cls }}"></select>
+          </label>
+          <details class="text-xs text-slate-400">
+            <summary class="cursor-pointer">{{ _('Bridge address') }}</summary>
+            <input id="lpBridgeUrl" class="{{ field_cls }} mt-1" value="http://127.0.0.1:9180" autocomplete="off">
+          </details>
+        </div>
         <div id="lpUsbRow" class="flex flex-wrap items-center gap-2">
           <button type="button" id="lpPair" class="{{ btn_cls }}">{{ _('Choose USB printer') }}</button>
           <span id="lpUsbName" class="text-xs text-slate-400">{{ _('No printer selected') }}</span>
@@ -111,7 +125,15 @@
       noResults: "{{ _('No products found.') }}",
       invalidPrice: "{{ _('Enter a valid price.') }}",
       noUsb: "{{ _('This browser does not support WebUSB. Use Chrome, Edge or Chromium, or the system printer option.') }}",
-      noEndpoint: "{{ _('The selected device has no writable printer endpoint.') }}"
+      noEndpoint: "{{ _('The selected device has no writable printer endpoint.') }}",
+      searchFailed: "{{ _('Product search failed.') }}",
+      bridgeOff: "{{ _('Bridge not connected') }}",
+      bridgeOn: "{{ _('Bridge connected') }}",
+      bridgeNoPrinters: "{{ _('No printer configured in the bridge') }}",
+      bridgeBadUrl: "{{ _('Invalid bridge address.') }}",
+      popupBlocked: "{{ _('The browser blocked the bridge window: allow pop-ups for this site.') }}",
+      bridgeTimeout: "{{ _('The print bridge does not answer. Is it installed and running on this computer?') }}",
+      chooseNetPrinter: "{{ _('Choose a network printer first.') }}"
     };
     const store = {
       get: (k, d) => { try { return localStorage.getItem("lp." + k) ?? d; } catch (_) { return d; } },
@@ -119,7 +141,7 @@
     };
 
     // ---- settings persisted per browser ----
-    const persisted = { lpWidth: "50", lpHeight: "30", lpDpi: "203", lpCodeType: "barcode", lpMode: "usb" };
+    const persisted = { lpWidth: "50", lpHeight: "30", lpDpi: "203", lpCodeType: "barcode", lpMode: "bridge", lpBridgeUrl: "http://127.0.0.1:9180" };
     Object.keys(persisted).forEach((id) => {
       $(id).value = store.get(id, persisted[id]);
       $(id).addEventListener("change", () => store.set(id, $(id).value));
@@ -170,9 +192,9 @@
     let searchTimer = null, searchSeq = 0;
     function variantsOf(p) {
       const base = p.display_name || p.name;
-      const rows = (p.variants || []).filter((v) => v.sku || v.barcode);
+      const rows = (p.variants || []).length ? p.variants : [{ name: "", sku: "", barcode: "", price: null }];
       return rows.map((v) => ({
-        name: base, variant: p.variants.length > 1 ? v.name : "", size: "",
+        name: base, variant: (p.variants || []).length > 1 ? v.name : "", size: "",
         code: v.barcode || v.sku || "", sku: v.sku || "",
         priceCents: Math.round((v.price != null ? v.price : p.price) * 100)
       }));
@@ -186,15 +208,22 @@
     async function search(term) {
       const seq = ++searchSeq, list = $("lpResults");
       if (term.length < 2) { list.innerHTML = ""; return; }
-      const { ok, data } = await ZenUI.api.request("/api/v1/products/?limit=15&active_only=true&search=" + encodeURIComponent(term));
+      let labels;
+      try {
+        const { ok, data, message } = await ZenUI.api.request("/api/v1/products/?limit=15&search=" + encodeURIComponent(term));
+        if (!ok) throw new Error(message || M.searchFailed);
+        labels = (data.items || []).flatMap(variantsOf);
+      } catch (e) {
+        if (seq === searchSeq) { list.innerHTML = ""; status(M.searchFailed + " " + (e.message || ""), true); }
+        return;
+      }
       if (seq !== searchSeq) return;
       list.innerHTML = "";
-      const labels = ok && data ? data.items.flatMap(variantsOf) : [];
       if (!labels.length) { const li = document.createElement("li"); li.className = "py-2 text-slate-400"; li.textContent = M.noResults; list.appendChild(li); return; }
       labels.forEach((l) => {
         const li = document.createElement("li"), b = document.createElement("button");
         b.type = "button"; b.className = "w-full text-left py-2 hover:bg-white/5 px-1";
-        b.textContent = [l.name, l.variant, l.code].filter(Boolean).join(" · ");
+        b.textContent = [l.name, l.variant, l.code || "—"].filter(Boolean).join(" · ");
         b.addEventListener("click", () => fill(l));
         li.appendChild(b); list.appendChild(li);
       });
@@ -206,11 +235,12 @@
     let device = null;
     function showDevice() { $("lpUsbName").textContent = device ? (device.productName || "USB") + (device.manufacturerName ? " · " + device.manufacturerName : "") : M.noPrinter; }
     function syncMode() {
-      const usb = $("lpMode").value === "usb";
+      const mode = $("lpMode").value, usb = mode === "usb", zpl = mode !== "system";
       $("lpUsbRow").classList.toggle("hidden", !usb);
+      $("lpBridgeRow").classList.toggle("hidden", mode !== "bridge");
       $("lpUsbUnsupported").classList.toggle("hidden", !(usb && !hasUsb));
-      $("lpShowZpl").classList.toggle("hidden", !usb);
-      if (!usb) $("lpZpl").classList.add("hidden");
+      $("lpShowZpl").classList.toggle("hidden", !zpl);
+      if (!zpl) $("lpZpl").classList.add("hidden");
     }
     $("lpMode").addEventListener("change", syncMode); syncMode();
 
@@ -254,6 +284,83 @@
       } finally { try { await device.releaseInterface(target.itf); } catch (_) {} }
     }
 
+    // ---- network printers through the local print bridge ----
+    // The backoffice CSP forbids calling http://127.0.0.1 directly, so the bridge page is opened in a
+    // popup (a navigation, not a fetch) and the two windows talk with postMessage, both sides
+    // checking the other's origin. The popup then calls its own local API, which talks TCP/9100.
+    const BRIDGE_NS = "zs-print-bridge", BRIDGE_WIN = "zsPrintBridge";
+    let bridgeWin = null, bridgeOrigin = null, bridgeReady = false, bridgePrinters = [];
+    const bridgeWaiters = [], bridgePending = new Map();
+    function bridgeState(text, ok) { $("lpBridgeState").textContent = text; $("lpBridgeState").className = "text-xs " + (ok ? "text-emerald-400" : "text-slate-400"); }
+    function renderBridgePrinters() {
+      const sel = $("lpBridgePrinter"), saved = store.get("bridgePrinter", "");
+      sel.innerHTML = "";
+      if (!bridgePrinters.length) { const o = new Option(M.bridgeNoPrinters, ""); o.disabled = true; sel.add(o); return; }
+      bridgePrinters.forEach((p) => sel.add(new Option(p.name + " · " + p.dpi + " dpi", p.id, false, p.id === saved)));
+      syncBridgeDpi();
+    }
+    function syncBridgeDpi() {
+      const p = bridgePrinters.find((x) => x.id === $("lpBridgePrinter").value);
+      if (p && $("lpDpi").querySelector(`option[value="${p.dpi}"]`)) { $("lpDpi").value = String(p.dpi); renderPreview(); }
+    }
+    $("lpBridgePrinter").addEventListener("change", () => { store.set("bridgePrinter", $("lpBridgePrinter").value); syncBridgeDpi(); });
+    window.addEventListener("message", (e) => {
+      const m = e.data;
+      if (!m || m.ns !== BRIDGE_NS || !bridgeOrigin || e.origin !== bridgeOrigin || e.source !== bridgeWin) return;
+      if (m.type === "ready") {
+        // First "ready" (sent by the popup on load): say hello so the bridge registers this window
+        // and pushes later printer-list changes to it.
+        if (!bridgeReady) { try { bridgeWin.postMessage({ ns: BRIDGE_NS, type: "hello" }, bridgeOrigin); } catch (_) {} }
+        bridgeReady = true; bridgePrinters = Array.isArray(m.printers) ? m.printers : [];
+        bridgeState(M.bridgeOn + (m.version ? " · v" + m.version : ""), true);
+        renderBridgePrinters();
+        bridgeWaiters.splice(0).forEach((fn) => fn());
+      } else if (m.type === "result" && bridgePending.has(m.id)) {
+        bridgePending.get(m.id)(m);
+      }
+    });
+    // Must run inside a click handler, or the browser blocks the popup.
+    function openBridge() {
+      let url;
+      try { url = new URL($("lpBridgeUrl").value.trim()); } catch (_) { throw new Error(M.bridgeBadUrl); }
+      if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error(M.bridgeBadUrl);
+      if (bridgeOrigin !== url.origin) { bridgeReady = false; bridgeWin = null; }
+      bridgeOrigin = url.origin;
+      if (!bridgeWin || bridgeWin.closed) {
+        bridgeReady = false;
+        // An empty URL returns the bridge window already open (e.g. after a page reload) without reloading it.
+        bridgeWin = window.open("", BRIDGE_WIN, "popup,width=480,height=680");
+        if (!bridgeWin) throw new Error(M.popupBlocked);
+        let fresh = false;
+        try { fresh = bridgeWin.location.href === "about:blank"; } catch (_) { /* cross-origin: the bridge is already loaded */ }
+        if (fresh) bridgeWin.location.href = url.origin + "/";
+      }
+      try { bridgeWin.postMessage({ ns: BRIDGE_NS, type: "hello" }, bridgeOrigin); } catch (_) {}
+    }
+    function waitBridge(ms) {
+      if (bridgeReady && bridgeWin && !bridgeWin.closed) return Promise.resolve();
+      return new Promise((resolve, reject) => {
+        const t = setTimeout(() => { const i = bridgeWaiters.indexOf(done); if (i >= 0) bridgeWaiters.splice(i, 1); reject(new Error(M.bridgeTimeout)); }, ms);
+        const done = () => { clearTimeout(t); resolve(); };
+        bridgeWaiters.push(done);
+      });
+    }
+    async function sendBridge(zpl) {
+      if (!bridgeReady || !bridgeWin || bridgeWin.closed) { openBridge(); await waitBridge(10000); }
+      const printer = $("lpBridgePrinter").value;
+      if (!printer) throw new Error(M.chooseNetPrinter);
+      const id = Date.now().toString(36) + Math.random().toString(36).slice(2);
+      await new Promise((resolve, reject) => {
+        const t = setTimeout(() => { bridgePending.delete(id); reject(new Error(M.bridgeTimeout)); }, 20000);
+        bridgePending.set(id, (m) => { clearTimeout(t); bridgePending.delete(id); m.ok ? resolve() : reject(new Error(m.error || "?")); });
+        bridgeWin.postMessage({ ns: BRIDGE_NS, type: "print", id, printer, zpl }, bridgeOrigin);
+      });
+    }
+    $("lpBridgeOpen").addEventListener("click", async () => {
+      try { openBridge(); await waitBridge(10000); } catch (e) { bridgeState(M.bridgeOff, false); status(e.message, true); }
+    });
+    window.addEventListener("focus", () => { if (bridgeWin && bridgeWin.closed) { bridgeReady = false; bridgeState(M.bridgeOff, false); } });
+
     // ---- system printer: labels rendered in-page, sized via @page, then window.print() ----
     function printSystem(label, job) {
       const area = $("lpPrintArea"), svg = svgFor(label, job);
@@ -272,7 +379,9 @@
       try {
         if (Number.isNaN(label.priceCents)) throw new Error(M.invalidPrice);
         LabelEngine.validate(label, job);
-        if ($("lpMode").value === "usb") { await sendUsb(LabelEngine.buildZpl(label, job)); status(M.sent, false); }
+        const mode = $("lpMode").value;
+        if (mode === "bridge") { await sendBridge(LabelEngine.buildZpl(label, job)); status(M.sent, false); }
+        else if (mode === "usb") { await sendUsb(LabelEngine.buildZpl(label, job)); status(M.sent, false); }
         else printSystem(label, job);
       } catch (e) { status(e.message, true); }
     });

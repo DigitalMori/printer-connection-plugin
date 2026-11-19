@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bridge stampanti ZenShop</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Bridge stampanti</h1>
+    <p id="link" class="muted">In attesa del backoffice…</p>
+    <p class="muted small">Lascia aperta questa finestra mentre stampi: il backoffice invia le etichette tramite lei.</p>
+  </header>
+
+  <section>
+    <h2>Stampanti di rete</h2>
+    <ul id="printers"></ul>
+    <p id="empty" class="muted small">Nessuna stampante configurata.</p>
+  </section>
+
+  <section>
+    <h2 id="formTitle">Aggiungi stampante</h2>
+    <form id="form" autocomplete="off">
+      <input type="hidden" id="pid">
+      <label>Nome <input id="pname" maxlength="60" required placeholder="Banco cassa"></label>
+      <label>Indirizzo IP o nome host <input id="phost" required placeholder="192.168.1.50"></label>
+      <div class="row">
+        <label>Porta <input id="pport" type="number" min="1" max="65535" value="9100"></label>
+        <label>Risoluzione
+          <select id="pdpi"><option value="203">203 dpi</option><option value="300">300 dpi</option><option value="600">600 dpi</option></select>
+        </label>
+      </div>
+      <div class="row">
+        <button type="submit">Salva</button>
+        <button type="button" id="cancel" class="ghost" hidden>Annulla</button>
+      </div>
+    </form>
+  </section>
+
+  <p id="status" class="small" role="status"></p>
+  <footer class="muted small">Versione <span id="version">-</span></footer>
+  <script src="app.js"></script>
+</body>
+</html>

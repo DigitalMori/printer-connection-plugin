@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- macOS (launchd, user agent). Install:
+  mkdir -p ~/bin && cp printbridge-darwin-<arch> ~/bin/printbridge && chmod +x ~/bin/printbridge
+  xattr -d com.apple.quarantine ~/bin/printbridge 2>/dev/null
+  sed "s#__HOME__#$HOME#g" com.zenshop.printbridge.plist > ~/Library/LaunchAgents/com.zenshop.printbridge.plist
+  launchctl load -w ~/Library/LaunchAgents/com.zenshop.printbridge.plist
+-->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.zenshop.printbridge</string>
+  <key>ProgramArguments</key><array><string>__HOME__/bin/printbridge</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardErrorPath</key><string>/tmp/printbridge.log</string>
+</dict>
+</plist>
