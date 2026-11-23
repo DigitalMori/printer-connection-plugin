@@ -30,7 +30,13 @@ function render() {
     info.append(n, d);
     const btn = (label, fn) => { const b = document.createElement("button"); b.type = "button"; b.className = "ghost"; b.textContent = label; b.onclick = fn; return b; };
     li.append(info,
-      btn("Prova", async () => { try { await api("/api/test", { method: "POST", body: { printer: p.id } }); status(`«${p.name}» raggiungibile.`, true); } catch (e) { status(e.message, false); } }),
+      btn("Prova", async (ev) => {
+        const b = ev.currentTarget; if (b.disabled) return;
+        b.disabled = true; b.textContent = "Verifica…"; status(`Verifica di «${p.name}»…`, true); $("status").className = "small muted";
+        try { await api("/api/test", { method: "POST", body: { printer: p.id } }); status(`«${p.name}» raggiungibile.`, true); }
+        catch (e) { status(e.message, false); }
+        finally { b.disabled = false; b.textContent = "Prova"; }
+      }),
       btn("Modifica", () => edit(p)),
       btn("Elimina", async () => { if (!confirm(`Eliminare «${p.name}»?`)) return; try { printers = await api("/api/printers/" + encodeURIComponent(p.id), { method: "DELETE" }); render(); announce(); } catch (e) { status(e.message, false); } }));
     ul.append(li);

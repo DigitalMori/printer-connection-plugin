@@ -2,6 +2,15 @@
 const LabelEngine = (function () {
   "use strict";
 
+  // User-facing messages. Defaults are Italian; the page overrides them with translated strings.
+  const messages = {
+    badChar: "Carattere non valido per Code 128: {c}",
+    width: "La larghezza etichetta deve essere compresa tra 20 e 120 mm.",
+    height: "L'altezza etichetta deve essere compresa tra 15 e 200 mm.",
+    copies: "Il numero di copie deve essere compreso tra 1 e 100.",
+    noCode: "Manca un barcode o SKU da stampare."
+  };
+
   // ---- text helpers -------------------------------------------------------------------------
   const ACCENTS = { "à": "a", "è": "e", "é": "e", "ì": "i", "ò": "o", "ù": "u", "À": "A", "È": "E", "É": "E", "Ì": "I", "Ò": "O", "Ù": "U", "€": "EUR", "£": "GBP", "−": "-", "–": "-", "—": "-" };
   function zplText(value, maxLength) {
@@ -50,7 +59,7 @@ const LabelEngine = (function () {
     const codes = [104];
     for (const ch of v) {
       const c = ch.charCodeAt(0) - 32;
-      if (c < 0 || c > 94) throw new Error("Carattere non valido per Code 128: " + ch);
+      if (c < 0 || c > 94) throw new Error(messages.badChar.replace("{c}", ch));
       codes.push(c);
     }
     let sum = codes[0];
@@ -69,10 +78,10 @@ const LabelEngine = (function () {
 
   // ---- job validation -----------------------------------------------------------------------
   function validate(label, job) {
-    if (!(job.widthMm >= 20 && job.widthMm <= 120)) throw new Error("La larghezza etichetta deve essere compresa tra 20 e 120 mm.");
-    if (!(job.heightMm >= 15 && job.heightMm <= 200)) throw new Error("L'altezza etichetta deve essere compresa tra 15 e 200 mm.");
-    if (!Number.isInteger(job.copies) || job.copies < 1 || job.copies > 100) throw new Error("Il numero di copie deve essere compreso tra 1 e 100.");
-    if (!String(label.code || "").trim()) throw new Error("Manca un barcode o SKU da stampare.");
+    if (!(job.widthMm >= 20 && job.widthMm <= 120)) throw new Error(messages.width);
+    if (!(job.heightMm >= 15 && job.heightMm <= 200)) throw new Error(messages.height);
+    if (!Number.isInteger(job.copies) || job.copies < 1 || job.copies > 100) throw new Error(messages.copies);
+    if (!String(label.code || "").trim()) throw new Error(messages.noCode);
   }
   const detailsOf = (label) => [label.variant, label.size].map((s) => (s || "").trim()).filter(Boolean).join(" | ");
 
@@ -181,5 +190,5 @@ const LabelEngine = (function () {
       `<rect width="${W}" height="${H}" fill="#fff"/>${body}</svg>`;
   }
 
-  return { isEan13, ean13Bits, code128Bits, buildZpl, labelSvg, validate, formatPrice, zplText };
+  return { isEan13, ean13Bits, code128Bits, buildZpl, labelSvg, validate, formatPrice, zplText, messages };
 })();
