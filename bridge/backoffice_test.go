@@ -73,6 +73,19 @@ func TestBackofficePrintersHideAddresses(t *testing.T) {
 	}
 }
 
+func TestBackofficePrintRequiresJSONContentType(t *testing.T) {
+	h := testServer(t)
+	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:9180/api/v1/print", strings.NewReader(`{"printer":"p1","zpl":"^XA^XZ"}`))
+	req.Host = "127.0.0.1:9180"
+	req.Header.Set("Origin", shop)
+	req.Header.Set("Content-Type", "text/plain")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf("text/plain POST must be rejected with 415, got %d %s", rec.Code, rec.Body)
+	}
+}
+
 func TestPanelAPIStaysSameOrigin(t *testing.T) {
 	h := testServer(t)
 	body := `{"origins":["https://evil.example"]}`
@@ -172,6 +185,32 @@ func TestTokenFilePermissionsAndLifecycle(t *testing.T) {
 	removeToken(cfgPath)
 	if got := readToken(cfgPath); got != "" {
 		t.Fatalf("expected empty token after remove, got %q", got)
+	}
+}
+
+func TestPanelRedirectFilePermissionsAndCleanup(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	panel := panelURL("127.0.0.1:9180", testToken)
+	p, err := writePanelRedirect(cfgPath, panel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" {
+		fi, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.Mode().Perm() != 0o600 {
+			t.Fatalf("redirect file perm = %o, want 0600", fi.Mode().Perm())
+		}
+	}
+	data, err := os.ReadFile(p)
+	if err != nil || !strings.Contains(string(data), panel) {
+		t.Fatalf("redirect file missing panel URL: %v %s", err, data)
+	}
+	removeToken(cfgPath)
+	if _, err := os.Stat(p); !os.IsNotExist(err) {
+		t.Fatalf("expected redirect file to be removed on shutdown")
 	}
 }
 

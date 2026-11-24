@@ -22,8 +22,8 @@ finish-args:
   - --own-name=org.kde.*
   # USB printers: direct IPP over the host CUPS socket (no host command execution needed).
   - --socket=cups
-  # "Avvia all'accesso": the entry goes to the host's ~/.config/autostart.
-  - --filesystem=xdg-config/autostart:create
+  # "Avvia all'accesso" uses the XDG Background Portal (org.freedesktop.portal.Background),
+  # which requires no host filesystem permissions.
 modules:
   - name: zenshop-printbridge
     buildsystem: simple

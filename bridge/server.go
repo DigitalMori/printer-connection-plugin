@@ -456,6 +456,7 @@ func writeToken(cfgPath, token string) error {
 
 func removeToken(cfgPath string) {
 	_ = os.Remove(tokenPath(cfgPath))
+	_ = os.Remove(panelRedirectPath(cfgPath))
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

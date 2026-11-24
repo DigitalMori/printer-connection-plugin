@@ -84,7 +84,13 @@ func (c cupsSpooler) doIPP(ctx context.Context, path string, payload []byte) (ip
 	}
 	req.Header.Set("Content-Type", "application/ipp")
 
-	resp, err := (&http.Client{Transport: tr}).Do(req)
+	client := &http.Client{
+		Transport: tr,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return ippResponse{}, fmt.Errorf("CUPS non raggiungibile (%s): %w", address, err)
 	}
@@ -134,6 +140,8 @@ func (c cupsSpooler) write(queue, job string, data []byte) error {
 	user := strings.TrimSpace(os.Getenv("USER"))
 	if user == "" {
 		user = "printbridge"
+	} else if len(user) > 255 {
+		user = user[:255]
 	}
 	escaped := url.PathEscape(queue)
 

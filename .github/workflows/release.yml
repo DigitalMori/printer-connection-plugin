@@ -169,7 +169,7 @@ jobs:
       - name: Build installers (Inno Setup)
         run: |
           iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
-          [ -x "$iscc" ] || choco install innosetup -y --no-progress
+          [ -x "$iscc" ] || choco install innosetup --version=6.4.3 -y --no-progress
           out=$(cygpath -w "$PWD/dist")
           for pair in amd64:x64 arm64:arm64; do
             goarch=${pair%%:*}; innoarch=${pair##*:}

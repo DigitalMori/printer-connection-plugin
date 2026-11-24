@@ -59,13 +59,13 @@ func main() {
 		if !alreadyRunning(cfg.Listen, existingToken) {
 			log.Fatalf("bridge non raggiungibile o non verificabile su %s", cfg.Listen)
 		}
-		showSettings(panelURL(cfg.Listen, existingToken))
+		showSettings(*cfgPath, panelURL(cfg.Listen, existingToken))
 		return
 	}
 	// One bridge per user: a second launch (e.g. from the Start menu) only opens the settings.
 	if alreadyRunning(cfg.Listen, existingToken) {
 		log.Printf("bridge already running on %s: opening its settings", cfg.Listen)
-		showSettings(panelURL(cfg.Listen, existingToken))
+		showSettings(*cfgPath, panelURL(cfg.Listen, existingToken))
 		return
 	}
 	token, err := newToken()

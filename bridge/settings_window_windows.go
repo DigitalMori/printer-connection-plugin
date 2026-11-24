@@ -5,6 +5,8 @@ package main
 import (
 	"encoding/binary"
 	"errors"
+	"os"
+	"path/filepath"
 	"unsafe"
 
 	webview2 "github.com/jchv/go-webview2"
@@ -13,8 +15,13 @@ import (
 
 // settingsWindow shows the panel in a Win32 window with WebView2 (the Edge engine, part of Windows 10/11).
 func settingsWindow(url string) error {
+	dataPath := ""
+	if dir, err := os.UserConfigDir(); err == nil {
+		dataPath = filepath.Join(dir, "zenshop-printbridge", "webview2")
+	}
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
 		AutoFocus: true,
+		DataPath:  dataPath,
 		WindowOptions: webview2.WindowOptions{
 			Title: settingsTitle, Width: settingsWidth, Height: settingsHeight, Center: true,
 		},

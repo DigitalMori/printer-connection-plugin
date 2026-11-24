@@ -50,8 +50,23 @@ func TestLaunchCommandForAppImageAndFlatpak(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".var", "app", "com.zenshop.PrintBridge", "config"))
-	if path, _ := xdgAutostartPath(); path != filepath.Join(home, ".config", "autostart", "zenshop-printbridge.desktop") {
-		t.Fatalf("Flatpak entry must go to the host autostart dir, got %s", path)
+	a := newAutostart()
+	pa, ok := a.(portalAutostart)
+	if !ok {
+		t.Fatalf("Flatpak must use portalAutostart, got %T", a)
+	}
+	if pa.Enabled() {
+		t.Fatal("portalAutostart should start disabled")
+	}
+	if err := pa.setState(true); err != nil || !pa.Enabled() {
+		t.Fatalf("portalAutostart state enable failed: %v", err)
+	}
+	// Verify no host ~/.config/autostart file was created.
+	if _, err := os.Stat(filepath.Join(home, ".config", "autostart", "zenshop-printbridge.desktop")); !os.IsNotExist(err) {
+		t.Fatal("Flatpak autostart must not write to host ~/.config/autostart")
+	}
+	if err := pa.setState(false); err != nil || pa.Enabled() {
+		t.Fatalf("portalAutostart state disable failed: %v", err)
 	}
 }
 

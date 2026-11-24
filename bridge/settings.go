@@ -1,9 +1,11 @@
 package main
 
 import (
+	"html"
 	"log"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"sync"
 )
@@ -61,12 +63,35 @@ func (l *settingsLauncher) Open() {
 }
 
 // showSettings opens the settings window in this process and blocks until it is closed. Without a
-// usable web engine (e.g. no display) it falls back to the default browser.
-func showSettings(panel string) {
+// usable web engine (e.g. no display) it falls back to the default browser via a 0600 local redirect
+// file so the session token never appears in CLI arguments (ps / /proc/<pid>/cmdline).
+func showSettings(cfgPath, panel string) {
 	if err := settingsWindow(panel); err != nil {
 		log.Printf("settings window: %v; opening the browser instead", err)
-		if err := openURL(panel); err != nil {
+		target, err := writePanelRedirect(cfgPath, panel)
+		if err != nil {
+			log.Printf("open browser redirect: %v", err)
+			return
+		}
+		if err := openURL(target); err != nil {
 			log.Printf("open browser: %v", err)
 		}
 	}
+}
+
+func panelRedirectPath(cfgPath string) string {
+	return filepath.Join(filepath.Dir(cfgPath), "open-panel.html")
+}
+
+func writePanelRedirect(cfgPath, panel string) (string, error) {
+	path := panelRedirectPath(cfgPath)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return "", err
+	}
+	doc := "<!doctype html><meta charset=\"utf-8\"><meta http-equiv=\"refresh\" content=\"0;url=" +
+		html.EscapeString(panel) + "\"><title>Bridge stampanti ZenShop</title>\n"
+	if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
+		return "", err
+	}
+	return path, nil
 }

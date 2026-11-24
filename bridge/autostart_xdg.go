@@ -4,34 +4,32 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
+
+	"github.com/godbus/dbus/v5"
 )
 
 // xdgAutostart writes ~/.config/autostart/zenshop-printbridge.desktop (freedesktop autostart, honoured
-// by GNOME, KDE, XFCE, Cinnamon, ...). It knows the two ways the bridge is shipped on Linux:
-//   - AppImage: the binary runs from a mount point that changes at every start, so the entry starts
-//     the .AppImage file itself ($APPIMAGE);
-//   - Flatpak: the entry runs "flatpak run <app id>" and goes to the host's ~/.config/autostart (the
-//     sandbox's $XDG_CONFIG_HOME is private; the manifest grants xdg-config/autostart).
+// by GNOME, KDE, XFCE, Cinnamon, ...) for native binaries, .deb/.rpm and AppImages ($APPIMAGE).
+// Inside a Flatpak sandbox, portalAutostart uses org.freedesktop.portal.Background instead so the
+// Flatpak needs no filesystem access to the host's ~/.config/autostart directory.
 type xdgAutostart struct{}
 
-func newAutostart() Autostart { return xdgAutostart{} }
+func newAutostart() Autostart {
+	if os.Getenv("FLATPAK_ID") != "" {
+		return portalAutostart{}
+	}
+	return xdgAutostart{}
+}
 
 func xdgAutostartPath() (string, error) {
-	var dir string
-	if os.Getenv("FLATPAK_ID") != "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		dir = filepath.Join(home, ".config")
-	} else {
-		var err error
-		if dir, err = os.UserConfigDir(); err != nil { // $XDG_CONFIG_HOME or ~/.config
-			return "", err
-		}
+	dir, err := os.UserConfigDir() // $XDG_CONFIG_HOME or ~/.config
+	if err != nil {
+		return "", err
 	}
 	return filepath.Join(dir, "autostart", "zenshop-printbridge.desktop"), nil
 }
@@ -118,4 +116,117 @@ func (xdgAutostart) SetEnabled(on bool) error {
 		return err
 	}
 	return os.WriteFile(path, []byte(entry), 0o644)
+}
+
+// portalAutostart manages login autostart inside a Flatpak sandbox via the XDG Background Portal
+// (org.freedesktop.portal.Background), avoiding direct write access to the host's autostart dir.
+type portalAutostart struct{}
+
+func portalAutostartStatePath() (string, error) {
+	dir, err := os.UserConfigDir() // private sandbox $XDG_CONFIG_HOME
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "zenshop-printbridge", "autostart.enabled"), nil
+}
+
+func (portalAutostart) Enabled() bool {
+	path, err := portalAutostartStatePath()
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(path)
+	return err == nil
+}
+
+func (portalAutostart) setState(on bool) error {
+	path, err := portalAutostartStatePath()
+	if err != nil {
+		return err
+	}
+	if !on {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte("1\n"), 0o600)
+}
+
+func (p portalAutostart) SetEnabled(on bool) error {
+	conn, err := dbus.SessionBus()
+	if err != nil {
+		return fmt.Errorf("session bus: %w", err)
+	}
+	tok := "pb_" + newID()
+	sender := strings.ReplaceAll(strings.TrimPrefix(conn.Names()[0], ":"), ".", "_")
+	expectedPath := dbus.ObjectPath("/org/freedesktop/portal/desktop/request/" + sender + "/" + tok)
+
+	if err := conn.AddMatchSignal(
+		dbus.WithMatchObjectPath(expectedPath),
+		dbus.WithMatchInterface("org.freedesktop.portal.Request"),
+		dbus.WithMatchMember("Response"),
+	); err != nil {
+		return err
+	}
+	defer func() {
+		_ = conn.RemoveMatchSignal(
+			dbus.WithMatchObjectPath(expectedPath),
+			dbus.WithMatchInterface("org.freedesktop.portal.Request"),
+			dbus.WithMatchMember("Response"),
+		)
+	}()
+
+	ch := make(chan *dbus.Signal, 1)
+	conn.Signal(ch)
+	defer conn.RemoveSignal(ch)
+
+	opts := map[string]dbus.Variant{
+		"handle_token":     dbus.MakeVariant(tok),
+		"reason":           dbus.MakeVariant("Avvia il bridge stampanti ZenShop in background all'accesso"),
+		"autostart":        dbus.MakeVariant(on),
+		"background":       dbus.MakeVariant(on),
+		"dbus-activatable": dbus.MakeVariant(false),
+	}
+	if on {
+		opts["commandline"] = dbus.MakeVariant([]string{"zenshop-printbridge"})
+	}
+
+	obj := conn.Object("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop")
+	var handle dbus.ObjectPath
+	if err := obj.Call("org.freedesktop.portal.Background.RequestBackground", 0, "", opts).Store(&handle); err != nil {
+		return fmt.Errorf("portale Background non disponibile: %w", err)
+	}
+
+	timer := time.NewTimer(15 * time.Second)
+	defer timer.Stop()
+	for {
+		select {
+		case sig := <-ch:
+			if sig == nil || sig.Path != handle || len(sig.Body) < 2 {
+				continue
+			}
+			code, ok := sig.Body[0].(uint32)
+			if !ok {
+				return errors.New("risposta non valida dal portale Background")
+			}
+			if code != 0 {
+				return fmt.Errorf("richiesta autostart rifiutata dal portale (codice %d)", code)
+			}
+			granted := on
+			if results, ok := sig.Body[1].(map[string]dbus.Variant); ok {
+				if v, exists := results["autostart"]; exists {
+					if b, ok := v.Value().(bool); ok {
+						granted = b
+					}
+				}
+			}
+			return p.setState(granted)
+		case <-timer.C:
+			return errors.New("timeout in attesa della risposta del portale Background")
+		}
+	}
 }

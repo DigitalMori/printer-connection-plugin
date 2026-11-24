@@ -53,6 +53,13 @@ func (s *server) backoffice(fn func(http.ResponseWriter, *http.Request) (any, er
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
+		if r.Method == http.MethodPost {
+			ct := strings.ToLower(strings.TrimSpace(strings.Split(r.Header.Get("Content-Type"), ";")[0]))
+			if ct != "application/json" {
+				writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "Content-Type deve essere application/json"})
+				return
+			}
+		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxJobBytes+4096)
 		out, err := fn(w, r)
 		if err != nil {
