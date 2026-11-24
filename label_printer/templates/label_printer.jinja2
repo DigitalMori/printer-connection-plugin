@@ -66,7 +66,7 @@
     "use strict";
     const $ = (id) => document.getElementById(id);
     const M = {
-      sent: {{ _('Labels sent to the printer.')|tojson }},
+      sent: {{ _('Printed successfully.')|tojson }},
       sending: {{ _('Sending…')|tojson }},
       connecting: {{ _('Connecting…')|tojson }},
       printFailed: {{ _('Printing failed. Check the printer and try again.')|tojson }},
@@ -108,13 +108,22 @@
 
     // ---- messages, shown next to what caused them ----
     // kind: "error" | "ok" | "info" | null (hide). Errors are announced assertively.
+    // Confirmations are always green and errors always red: fixed colours, not the backoffice theme's
+    // (the theme remaps Tailwind's palette). Confirmations disappear after 5 seconds.
+    const MESSAGE_COLORS = { ok: "#22c55e", error: "#ef4444" };
+    const OK_MESSAGE_MS = 5000;
+    const sayTimers = {};
     function say(id, msg, kind) {
       const el = $(id);
-      if (!kind) { el.classList.add("hidden"); el.textContent = ""; return; }
+      clearTimeout(sayTimers[id]);
       el.classList.remove("hidden", "text-rose-400", "text-emerald-400", "text-slate-400");
+      el.style.color = "";
+      if (!kind) { el.classList.add("hidden"); el.textContent = ""; return; }
       el.setAttribute("aria-live", kind === "error" ? "assertive" : "polite");
-      el.classList.add(kind === "error" ? "text-rose-400" : kind === "ok" ? "text-emerald-400" : "text-slate-400");
+      if (MESSAGE_COLORS[kind]) el.style.color = MESSAGE_COLORS[kind];
+      else el.classList.add("text-slate-400");
       el.textContent = msg;
+      if (kind === "ok") sayTimers[id] = setTimeout(() => say(id, "", null), OK_MESSAGE_MS);
     }
     const status = (msg, isError) => say("lpStatus", msg, isError ? "error" : "ok");
 
