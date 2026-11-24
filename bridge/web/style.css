@@ -10,7 +10,9 @@ li .info { flex: 1; min-width: 0; } li .info span { display: block; }
 form { display: flex; flex-direction: column; gap: 10px; }
 label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); flex: 1; }
 input, select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); background: transparent; color: var(--fg); }
-.row { display: flex; gap: 8px; }
+.row { display: flex; gap: 8px; } .row.end { align-items: flex-end; }
+.group { display: flex; flex-direction: column; gap: 10px; }
+[hidden] { display: none !important; }
 button { font: inherit; padding: 6px 12px; border: 1px solid var(--btn); background: var(--btn); color: var(--btnfg); cursor: pointer; }
 button:disabled { opacity: .5; cursor: progress; }
 button.ghost { background: transparent; color: var(--fg); border-color: var(--line); }

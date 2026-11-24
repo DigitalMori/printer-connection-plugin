@@ -1,9 +1,11 @@
-// ZenShop print bridge: forwards ZPL/BPL-Z jobs from the backoffice to label printers on the LAN.
+// ZenShop print bridge: forwards ZPL/BPL-Z jobs from the backoffice to label printers on the LAN
+// (raw TCP) or attached over USB (raw job through the OS print queue).
 //
 // The bridge listens on loopback only. The backoffice never calls it directly (its CSP forbids it):
 // it opens the bridge page in a popup and talks to it with postMessage; that page, served from the
 // bridge's own origin, then calls the local API. The API accepts same-origin requests only and
-// sends data only to printers saved in the configuration, on private network addresses.
+// sends data only to printers saved in the configuration: on private network addresses, or to print
+// queues the OS reports as installed.
 package main
 
 import (
@@ -22,7 +24,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -36,11 +37,13 @@ var webFS embed.FS
 const maxJobBytes = 512 * 1024
 
 type Printer struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Host string `json:"host"`
-	Port int    `json:"port"`
-	DPI  int    `json:"dpi"`
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Type  string `json:"type"`            // ConnNetwork or ConnSystem; empty means network
+	Host  string `json:"host,omitempty"`  // network only
+	Port  int    `json:"port,omitempty"`  // network only
+	Queue string `json:"queue,omitempty"` // system only: OS print queue name
+	DPI   int    `json:"dpi"`
 }
 
 type Config struct {
@@ -58,10 +61,11 @@ func defaultConfig() Config {
 }
 
 type server struct {
-	mu        sync.Mutex
-	cfg       Config
-	path      string
-	selfHosts map[string]bool // accepted Host headers (anti DNS rebinding)
+	mu         sync.Mutex
+	cfg        Config
+	path       string
+	selfHosts  map[string]bool // accepted Host headers (anti DNS rebinding)
+	transports Transports
 }
 
 func main() {
@@ -92,7 +96,7 @@ func main() {
 		log.Fatalf("listen %q: only loopback addresses are allowed (127.0.0.1, ::1, localhost)", cfg.Listen)
 	}
 
-	s := &server{cfg: cfg, path: *cfgPath, selfHosts: map[string]bool{
+	s := &server{cfg: cfg, path: *cfgPath, transports: defaultTransports(), selfHosts: map[string]bool{
 		"127.0.0.1:" + port: true, "localhost:" + port: true, "[::1]:" + port: true,
 	}}
 
@@ -102,6 +106,7 @@ func main() {
 	mux.HandleFunc("GET /api/config", s.api(s.handleConfig))
 	mux.HandleFunc("POST /api/printers", s.api(s.handleSavePrinter))
 	mux.HandleFunc("DELETE /api/printers/{id}", s.api(s.handleDeletePrinter))
+	mux.HandleFunc("GET /api/system-printers", s.api(s.handleSystemPrinters))
 	mux.HandleFunc("POST /api/test", s.api(s.handleTest))
 	mux.HandleFunc("POST /api/print", s.api(s.handlePrint))
 
@@ -168,9 +173,9 @@ func (s *server) handleSavePrinter(_ http.ResponseWriter, r *http.Request) (any,
 	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
 		return nil, errors.New("richiesta non valida")
 	}
-	p.Name, p.Host = strings.TrimSpace(p.Name), strings.TrimSpace(p.Host)
-	if p.Port == 0 {
-		p.Port = 9100
+	p.Name = strings.TrimSpace(p.Name)
+	if p.Type == "" {
+		p.Type = ConnNetwork
 	}
 	if p.DPI == 0 {
 		p.DPI = 203
@@ -178,13 +183,14 @@ func (s *server) handleSavePrinter(_ http.ResponseWriter, r *http.Request) (any,
 	if p.Name == "" || len(p.Name) > 60 {
 		return nil, errors.New("nome stampante obbligatorio (max 60 caratteri)")
 	}
-	if p.Port < 1 || p.Port > 65535 {
-		return nil, errors.New("porta non valida")
-	}
 	if p.DPI != 203 && p.DPI != 300 && p.DPI != 600 {
 		return nil, errors.New("risoluzione non valida (203, 300 o 600 dpi)")
 	}
-	if _, err := resolvePrivate(p.Host); err != nil {
+	t, err := s.transports.For(p.Type)
+	if err != nil {
+		return nil, err
+	}
+	if err := t.Normalize(&p); err != nil {
 		return nil, err
 	}
 	s.mu.Lock()
@@ -219,6 +225,23 @@ func (s *server) handleDeletePrinter(_ http.ResponseWriter, r *http.Request) (an
 	return s.cfg.Printers, nil
 }
 
+// handleSystemPrinters lists the OS print queues, to pick a USB printer from.
+func (s *server) handleSystemPrinters(_ http.ResponseWriter, _ *http.Request) (any, error) {
+	t, err := s.transports.For(ConnSystem)
+	if err != nil {
+		return nil, err
+	}
+	lister, ok := t.(QueueLister)
+	if !ok {
+		return nil, errors.New("elenco delle stampanti di sistema non disponibile")
+	}
+	qs, err := lister.Queues()
+	if err != nil {
+		return nil, err
+	}
+	return map[string][]string{"printers": qs}, nil
+}
+
 type jobRequest struct {
 	Printer string `json:"printer"`
 	ZPL     string `json:"zpl"`
@@ -229,11 +252,14 @@ func (s *server) handleTest(_ http.ResponseWriter, r *http.Request) (any, error)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		return nil, errors.New("richiesta non valida")
 	}
-	p, err := s.printer(req.Printer)
+	p, t, err := s.printer(req.Printer)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]bool{"ok": true}, send(p, nil)
+	if err := t.Check(p); err != nil {
+		return nil, err
+	}
+	return map[string]bool{"ok": true}, nil
 }
 
 func (s *server) handlePrint(_ http.ResponseWriter, r *http.Request) (any, error) {
@@ -247,24 +273,34 @@ func (s *server) handlePrint(_ http.ResponseWriter, r *http.Request) (any, error
 	if !strings.Contains(req.ZPL, "^XA") || !strings.Contains(req.ZPL, "^XZ") {
 		return nil, errors.New("il lavoro non è ZPL/BPL-Z valido")
 	}
-	p, err := s.printer(req.Printer)
+	p, t, err := s.printer(req.Printer)
 	if err != nil {
 		return nil, err
 	}
-	if err := send(p, []byte(req.ZPL)); err != nil {
+	if err := t.Send(p, []byte(req.ZPL)); err != nil {
 		return nil, err
 	}
-	log.Printf("job sent to %s (%s:%d), %d bytes", p.Name, p.Host, p.Port, len(req.ZPL))
+	log.Printf("job sent to %s (%s), %d bytes", p.Name, t.Describe(p), len(req.ZPL))
 	return map[string]bool{"ok": true}, nil
 }
 
-func (s *server) printer(id string) (Printer, error) {
+// printer returns a configured printer with the transport for its connection type.
+func (s *server) printer(id string) (Printer, Transport, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if i := s.indexOf(id); i >= 0 {
-		return s.cfg.Printers[i], nil
+	i := s.indexOf(id)
+	var p Printer
+	if i >= 0 {
+		p = s.cfg.Printers[i]
 	}
-	return Printer{}, errors.New("stampante non configurata nel bridge")
+	s.mu.Unlock()
+	if i < 0 {
+		return Printer{}, nil, errors.New("stampante non configurata nel bridge")
+	}
+	t, err := s.transports.For(p.Type)
+	if err != nil {
+		return Printer{}, nil, err
+	}
+	return p, t, nil
 }
 
 func (s *server) indexOf(id string) int {
@@ -274,45 +310,6 @@ func (s *server) indexOf(id string) int {
 		}
 	}
 	return -1
-}
-
-// send opens a raw TCP connection (port 9100 style) and writes the payload; nil only tests the link.
-func send(p Printer, payload []byte) error {
-	ip, err := resolvePrivate(p.Host)
-	if err != nil {
-		return err
-	}
-	addr := net.JoinHostPort(ip.String(), strconv.Itoa(p.Port))
-	conn, err := net.DialTimeout("tcp", addr, 4*time.Second)
-	if err != nil {
-		return fmt.Errorf("impossibile raggiungere %s:%d: verifica che la stampante sia accesa e in rete (%v)", p.Host, p.Port, err)
-	}
-	defer conn.Close()
-	if payload == nil {
-		return nil
-	}
-	_ = conn.SetWriteDeadline(time.Now().Add(15 * time.Second))
-	if _, err := conn.Write(payload); err != nil {
-		return fmt.Errorf("invio a %s:%d non riuscito: %v", p.Host, p.Port, err)
-	}
-	return nil
-}
-
-// resolvePrivate resolves host and accepts only LAN addresses, so the bridge cannot reach the internet.
-func resolvePrivate(host string) (net.IP, error) {
-	if host == "" || len(host) > 253 {
-		return nil, errors.New("indirizzo stampante obbligatorio")
-	}
-	ips, err := net.LookupIP(host)
-	if err != nil || len(ips) == 0 {
-		return nil, fmt.Errorf("indirizzo %q non risolvibile", host)
-	}
-	for _, ip := range ips {
-		if ip.IsPrivate() || ip.IsLinkLocalUnicast() {
-			return ip, nil
-		}
-	}
-	return nil, fmt.Errorf("%q non è un indirizzo della rete locale", host)
 }
 
 func isLoopbackHost(h string) bool {

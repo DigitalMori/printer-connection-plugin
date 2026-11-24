@@ -48,7 +48,7 @@
       {% call ui.card(extra_class="flex flex-col gap-5") %}
         {% call ui.section(_('Printer')) %}
           {% call ui.select('lpMode', label=_('Connection')) %}
-            <option value="bridge">{{ _('Network printer (print bridge)') }}</option>
+            <option value="bridge">{{ _('Print bridge (network or USB)') }}</option>
             <option value="usb">{{ _('Thermal printer via USB (direct, ZPL/BPL-Z)') }}</option>
             <option value="system">{{ _('System printer (browser print dialog)') }}</option>
           {% endcall %}
@@ -57,7 +57,7 @@
               {{ ui.button(_('Connect print bridge'), variant='secondary', id='lpBridgeOpen') }}
               <span id="lpBridgeState" class="text-xs text-slate-400" aria-live="polite">{{ _('Bridge not connected') }}</span>
             </div>
-            {% call ui.select('lpBridgePrinter', label=_('Network printer')) %}{% endcall %}
+            {% call ui.select('lpBridgePrinter', label=_('Bridge printer')) %}{% endcall %}
             <details class="text-xs text-slate-400">
               <summary class="cursor-pointer hover:text-white">{{ _('Bridge address') }}</summary>
               {{ ui.field('lpBridgeUrl', value='http://127.0.0.1:9180', extra_class='mt-2', attrs='autocomplete="off" aria-label="' ~ _('Bridge address') ~ '"') }}
@@ -130,7 +130,7 @@
       bridgeBadUrl: {{ _('Invalid bridge address.')|tojson }},
       popupBlocked: {{ _('The browser blocked the bridge window: allow pop-ups for this site.')|tojson }},
       bridgeTimeout: {{ _('The print bridge does not answer. Is it installed and running on this computer?')|tojson }},
-      chooseNetPrinter: {{ _('Choose a network printer first.')|tojson }},
+      chooseNetPrinter: {{ _('Choose a bridge printer first.')|tojson }},
       previewOf: {{ _('Label preview')|tojson }}
     };
     Object.assign(LabelEngine.messages, {
@@ -328,10 +328,10 @@
       } finally { try { await device.releaseInterface(target.itf); } catch (_) {} }
     }
 
-    // ---- network printers through the local print bridge ----
+    // ---- network and USB printers through the local print bridge ----
     // The backoffice CSP forbids calling http://127.0.0.1 directly, so the bridge page is opened in a
     // popup (a navigation, not a fetch) and the two windows talk with postMessage, both sides
-    // checking the other's origin. The popup then calls its own local API, which talks TCP/9100.
+    // checking the other's origin. The popup then calls its own local API, which talks TCP/9100 or hands the job to the OS print queue (USB).
     const BRIDGE_NS = "zs-print-bridge", BRIDGE_WIN = "zsPrintBridge";
     let bridgeWin = null, bridgeOrigin = null, bridgeReady = false, bridgePrinters = [];
     const bridgeWaiters = [], bridgePending = new Map();

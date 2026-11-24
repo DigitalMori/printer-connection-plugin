@@ -5,15 +5,26 @@ Voce "Stampa etichette" nel menu del backoffice. La logica di stampa gira nel **
 | Connessione | Come funziona | Requisiti |
 |---|---|---|
 | **Stampante di rete (bridge)** | ZPL/BPL-Z via TCP 9100, come LSMS | `printbridge` avviato sul PC del negozio |
+| **Stampante USB (bridge)** | ZPL/BPL-Z come lavoro RAW nella coda di stampa del sistema | `printbridge` + stampante installata nel sistema |
 | USB diretta | ZPL/BPL-Z via WebUSB | Chrome/Edge/Chromium |
 | Stampante di sistema | Finestra di stampa del browser | Qualsiasi browser |
 
-## Plugin (`label_printer/`)
-Firma e pacchetto (dalla cartella di ZenShop/GPMotoshop):
+## Release
+Un tag `vX.Y.Z` avvia [.github/workflows/release.yml](.github/workflows/release.yml), che compila il bridge per
+tutti i sistemi, firma e impacchetta il plugin e pubblica tutto nella release del tag (con `SHA256SUMS`).
 
-    .venv/bin/python manage.py plugins sign ~/Documenti/Progetti/printer-connection-plugin/label_printer --key ~/plugin_signing_key.pem
-    cd ~/Documenti/Progetti/printer-connection-plugin
-    python3 -c 'import zipfile,pathlib; z=zipfile.ZipFile("label_printer.zip","w",zipfile.ZIP_DEFLATED); [z.write(p) for p in sorted(pathlib.Path("label_printer").rglob("*")) if p.is_file() and "__pycache__" not in p.parts]; z.close()'
+    # prima: version = "X.Y.Z" in label_printer/plugin.py (il workflow si ferma se non coincide col tag)
+    git tag vX.Y.Z && git push origin vX.Y.Z
+
+Configurazione del repository GitHub (una volta sola):
+- secret `PLUGIN_SIGNING_KEY`: contenuto di `~/plugin_signing_key.pem` (chiave privata Ed25519);
+- variabile `PLUGIN_PUBLIC_KEY` (facoltativa): la chiave pubblica in esadecimale, per bloccare release firmate con la chiave sbagliata.
+
+## Plugin (`label_printer/`)
+Firma e pacchetto in locale (serve `pip install cryptography`, non serve ZenShop):
+
+    python3 tools/plugin_package.py sign label_printer --key ~/plugin_signing_key.pem
+    python3 tools/plugin_package.py pack label_printer label_printer.zip
 
 Poi Backoffice → Plugin → carica `label_printer.zip`. Per prove locali: `./install.sh /percorso/a/ZenShop`.
 
@@ -31,7 +42,21 @@ Configurazione: al primo avvio viene creato `config.json` nella cartella di conf
 (`~/.config/zenshop-printbridge/` su Linux, `~/Library/Application Support/zenshop-printbridge/` su macOS,
 `%AppData%\zenshop-printbridge\` su Windows). `allowed_origins` contiene gli origin del backoffice
 autorizzati (default: `https://www.gpmotoshop.com`, `https://gpmotoshop.com`). Le stampanti si aggiungono
-dalla finestra del bridge (`http://127.0.0.1:9180`).
+dalla finestra del bridge (`http://127.0.0.1:9180`), scegliendo il collegamento **Rete** o **USB**.
+
+### Stampanti USB
+Il bridge non parla direttamente con l'USB: invia lo ZPL come lavoro grezzo (RAW) alla coda di stampa del
+sistema, quindi la stampante va prima installata nel sistema operativo. Poi, nella finestra del bridge,
+scegli «USB (stampante di sistema)» e selezionala dall'elenco.
+
+- **Windows**: driver «Generic / Text Only» oppure il driver ZPL del produttore (v3). I driver v4/XPS non
+  accettano dati RAW: in quel caso la stampa fallisce con un errore `StartDocPrinter`.
+- **macOS**: aggiungi la stampante da Impostazioni → Stampanti; se il driver Zebra non c'è, crea una coda
+  grezza da terminale: `lpadmin -p Zebra -E -v "usb://..." -m raw` (l'URI lo mostra `lpinfo -v`).
+- **Linux**: serve CUPS (`lpstat` e `lp`). Stessa procedura: `lpinfo -v` per l'URI, poi
+  `lpadmin -p Zebra -E -v "usb://..." -m raw`. L'utente che esegue il bridge deve poter stampare.
+
+Il bridge invia lavori solo alle code che il sistema riporta come installate.
 
 ### Perché una finestra popup
 La CSP del backoffice permette chiamate solo al sito stesso e la sandbox dei plugin non consente di
@@ -42,7 +67,8 @@ le due finestre comunicano con `postMessage`, verificando reciprocamente l'origi
 - Ascolta solo su loopback (`127.0.0.1`); rifiuta Host estranei (DNS rebinding).
 - API utilizzabile solo dalla pagina del bridge (header dedicato + controllo Origin).
 - Accetta messaggi solo dagli origin in `allowed_origins`.
-- Invia solo a stampanti salvate nella configurazione, solo su IP privati della LAN, solo payload ZPL.
+- Invia solo a stampanti salvate nella configurazione: su IP privati della LAN o su code di stampa
+  installate nel sistema; solo payload ZPL.
 
 ## Limiti noti
 - macOS/Windows: eseguibili non firmati → avviso Gatekeeper/SmartScreen al primo avvio.

@@ -2,7 +2,9 @@
 // Bridge page: talks to the ZenShop backoffice through postMessage, and to the local bridge API.
 const NS = "zs-print-bridge";
 const $ = (id) => document.getElementById(id);
-let allowed = [], printers = [], version = "";
+let allowed = [], printers = [], version = "", queues = null;
+const isSystem = (p) => p.type === "system";
+const target = (p) => isSystem(p) ? `USB · ${p.queue}` : `${p.host}:${p.port}`;
 
 async function api(path, opts = {}) {
   const res = await fetch(path, {
@@ -26,7 +28,7 @@ function render() {
     const li = document.createElement("li"), info = document.createElement("div");
     info.className = "info";
     const n = document.createElement("span"); n.textContent = p.name;
-    const d = document.createElement("span"); d.className = "muted small"; d.textContent = `${p.host}:${p.port} · ${p.dpi} dpi`;
+    const d = document.createElement("span"); d.className = "muted small"; d.textContent = `${target(p)} · ${p.dpi} dpi`;
     info.append(n, d);
     const btn = (label, fn) => { const b = document.createElement("button"); b.type = "button"; b.className = "ghost"; b.textContent = label; b.onclick = fn; return b; };
     li.append(info,
@@ -43,9 +45,34 @@ function render() {
   }
 }
 
+// ---- system (USB) print queues ----
+async function loadQueues(selected) {
+  const sel = $("pqueue"), btn = $("reloadQueues");
+  btn.disabled = true;
+  try { queues = (await api("/api/system-printers")).printers || []; }
+  catch (e) { queues = []; status(e.message, false); }
+  finally { btn.disabled = false; }
+  sel.replaceChildren();
+  const names = selected && !queues.includes(selected) ? [selected, ...queues] : queues;
+  if (!names.length) { const o = new Option("Nessuna stampante di sistema trovata", "", true, true); o.disabled = true; sel.add(o); return; }
+  for (const q of names) sel.add(new Option(q, q, false, q === selected));
+}
+$("reloadQueues").onclick = () => loadQueues($("pqueue").value);
+
+function showType(type) {
+  const sys = type === "system";
+  $("ptype").value = sys ? "system" : "network";
+  $("netFields").hidden = sys; $("sysFields").hidden = !sys;
+  $("phost").required = !sys;
+  if (sys && queues === null) loadQueues("");
+}
+$("ptype").onchange = () => showType($("ptype").value);
+
 function edit(p) {
-  $("pid").value = p ? p.id : ""; $("pname").value = p ? p.name : ""; $("phost").value = p ? p.host : "";
-  $("pport").value = p ? p.port : 9100; $("pdpi").value = p ? String(p.dpi) : "203";
+  $("pid").value = p ? p.id : ""; $("pname").value = p ? p.name : ""; $("phost").value = p && p.host ? p.host : "";
+  $("pport").value = p && p.port ? p.port : 9100; $("pdpi").value = p ? String(p.dpi) : "203";
+  showType(p && isSystem(p) ? "system" : "network");
+  if (p && isSystem(p)) loadQueues(p.queue);
   $("formTitle").textContent = p ? "Modifica stampante" : "Aggiungi stampante";
   $("cancel").hidden = !p;
 }
@@ -53,8 +80,10 @@ $("cancel").onclick = () => edit(null);
 $("form").addEventListener("submit", async (e) => {
   e.preventDefault();
   try {
-    printers = await api("/api/printers", { method: "POST", body: {
-      id: $("pid").value, name: $("pname").value, host: $("phost").value, port: Number($("pport").value), dpi: Number($("pdpi").value) } });
+    const type = $("ptype").value, body = { id: $("pid").value, name: $("pname").value, type, dpi: Number($("pdpi").value) };
+    if (type === "system") body.queue = $("pqueue").value;
+    else { body.host = $("phost").value; body.port = Number($("pport").value); }
+    printers = await api("/api/printers", { method: "POST", body });
     edit(null); render(); announce(); status("Stampante salvata.", true);
   } catch (err) { status(err.message, false); }
 });
@@ -92,6 +121,7 @@ window.addEventListener("message", async (event) => {
     allowed = cfg.allowed_origins || []; printers = cfg.printers || []; version = cfg.version;
     $("version").textContent = version;
     render();
+    showType("network");
     // Tell the window that opened us (if any) that we are up; targetOrigin limits delivery to allowed origins.
     if (window.opener) for (const origin of allowed) post(window.opener, origin, { type: "ready", version, printers: publicPrinters() });
   } catch (e) { status("Errore bridge: " + e.message, false); }

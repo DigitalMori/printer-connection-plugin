@@ -14,7 +14,7 @@
   </header>
 
   <section>
-    <h2>Stampanti di rete</h2>
+    <h2>Stampanti</h2>
     <ul id="printers"></ul>
     <p id="empty" class="muted small">Nessuna stampante configurata.</p>
   </section>
@@ -24,13 +24,24 @@
     <form id="form" autocomplete="off">
       <input type="hidden" id="pid">
       <label>Nome <input id="pname" maxlength="60" required placeholder="Banco cassa"></label>
-      <label>Indirizzo IP o nome host <input id="phost" required placeholder="192.168.1.50"></label>
-      <div class="row">
+      <label>Collegamento
+        <select id="ptype"><option value="network">Rete (TCP 9100)</option><option value="system">USB (stampante di sistema)</option></select>
+      </label>
+      <div id="netFields" class="group">
+        <label>Indirizzo IP o nome host <input id="phost" placeholder="192.168.1.50"></label>
         <label>Porta <input id="pport" type="number" min="1" max="65535" value="9100"></label>
-        <label>Risoluzione
-          <select id="pdpi"><option value="203">203 dpi</option><option value="300">300 dpi</option><option value="600">600 dpi</option></select>
-        </label>
       </div>
+      <div id="sysFields" class="group" hidden>
+        <div class="row end">
+          <label>Stampante di sistema <select id="pqueue"></select></label>
+          <button type="button" id="reloadQueues" class="ghost">Aggiorna</button>
+        </div>
+        <p class="muted small">La stampante USB deve essere installata nel sistema con un driver che accetta dati grezzi:
+          «Generic / Text Only» o il driver ZPL del produttore su Windows, coda «Raw» o driver Zebra su macOS e Linux.</p>
+      </div>
+      <label>Risoluzione
+        <select id="pdpi"><option value="203">203 dpi</option><option value="300">300 dpi</option><option value="600">600 dpi</option></select>
+      </label>
       <div class="row">
         <button type="submit">Salva</button>
         <button type="button" id="cancel" class="ghost" hidden>Annulla</button>
