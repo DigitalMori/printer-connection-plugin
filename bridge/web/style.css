@@ -1,19 +1,38 @@
-:root { color-scheme: light dark; --bg: #f8fafc; --fg: #0f172a; --muted: #64748b; --line: #e2e8f0; --ok: #059669; --err: #dc2626; --btn: #0f172a; --btnfg: #fff; }
-@media (prefers-color-scheme: dark) { :root { --bg: #0b1120; --fg: #e2e8f0; --muted: #94a3b8; --line: #1e293b; --ok: #34d399; --err: #f87171; --btn: #e2e8f0; --btnfg: #0b1120; } }
+:root {
+  color-scheme: light dark;
+  --bg: #f8fafc; --fg: #0f172a; --muted: #64748b; --line: #e2e8f0; --field: #7c8ba1;
+  --ok: #047857; --err: #dc2626; --btn: #0f172a; --btnfg: #fff; --focus: #2563eb;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0b1120; --fg: #e2e8f0; --muted: #94a3b8; --line: #1e293b; --field: #56657b;
+    --ok: #34d399; --err: #f87171; --btn: #e2e8f0; --btnfg: #0b1120; --focus: #60a5fa;
+  }
+}
 * { box-sizing: border-box; }
 body { margin: 0; padding: 16px; font: 14px/1.4 system-ui, sans-serif; background: var(--bg); color: var(--fg); }
 h1 { font-size: 18px; margin: 0 0 4px; } h2 { font-size: 14px; font-weight: 600; margin: 20px 0 8px; }
-.muted { color: var(--muted); } .small { font-size: 12px; } .ok { color: var(--ok); } .err { color: var(--err); }
+.muted { color: var(--muted); } .small { font-size: 12px; }
 ul { list-style: none; margin: 0; padding: 0; }
-li { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
-li .info { flex: 1; min-width: 0; } li .info span { display: block; }
+li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+li .info { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; } li .info span { display: block; }
+li .actions { display: flex; gap: 8px; }
 form { display: flex; flex-direction: column; gap: 10px; }
 label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); flex: 1; }
-input, select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); background: transparent; color: var(--fg); }
+/* Field edges at 3:1 against the background (WCAG 1.4.11), so empty fields are visible. */
+input, select { font: inherit; padding: 6px 8px; border: 1px solid var(--field); background: transparent; color: var(--fg); }
+input::placeholder { color: var(--muted); opacity: .8; }
 .row { display: flex; gap: 8px; } .row.end { align-items: flex-end; }
 .group { display: flex; flex-direction: column; gap: 10px; }
 [hidden] { display: none !important; }
 button { font: inherit; padding: 6px 12px; border: 1px solid var(--btn); background: var(--btn); color: var(--btnfg); cursor: pointer; }
 button:disabled { opacity: .5; cursor: progress; }
-button.ghost { background: transparent; color: var(--fg); border-color: var(--line); }
+button.ghost { background: transparent; color: var(--fg); border-color: var(--field); }
+button.danger { color: var(--err); }
+button.danger[data-armed="1"] { background: var(--err); border-color: var(--err); color: var(--bg); }
+:is(button, input, select):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 form.row { flex-direction: row; } form.row label { flex: 1; }
+/* Messages sit under the control that caused them. */
+.msg { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+.msg.ok { color: var(--ok); } .msg.err { color: var(--err); }
+footer { margin-top: 20px; }
