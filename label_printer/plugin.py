@@ -1,10 +1,11 @@
-from typing import Dict, List
+from typing import Any, Dict, List
 
 from app.core.i18n import N_
 from app.core.plugin_contracts import BasePlugin
 
 PERMISSION = "label_printer:use"
 PAGE_SLUG = "labels"
+BRIDGE_ORIGIN = "http://127.0.0.1:9180"  # must match BRIDGE in templates/label_printer.jinja2
 
 
 class LabelPrinterPlugin(BasePlugin):
@@ -17,20 +18,22 @@ class LabelPrinterPlugin(BasePlugin):
 
     id = "label_printer"
     name = "Label Printer"
-    version = "1.2.1"
+    version = "1.3.0"
     description = "Prints product labels (EAN-13 / Code 128 / QR) on a thermal label printer connected to the local browser."
     author = "ZenShop"
 
     def get_permissions(self) -> List[Dict[str, str]]:
         return [{"code": PERMISSION, "description": N_("Print product labels")}]
 
-    def get_backoffice_pages(self) -> List[Dict[str, str]]:
+    def get_backoffice_pages(self) -> List[Dict[str, Any]]:
         return [
             {
                 "slug": PAGE_SLUG,
                 "template": "label_printer/templates/label_printer.jinja2",
                 "permission": PERMISSION,
                 "active_view": "label_printer",
+                # The page calls the print bridge on this computer (ZenShop adds it to connect-src).
+                "loopback_origins": [BRIDGE_ORIGIN],
             }
         ]
 

@@ -88,20 +88,27 @@ scegli «USB (stampante di sistema)» e selezionala dall'elenco.
 
 Il bridge invia lavori solo alle code che il sistema riporta come installate.
 
-### Perché una finestra popup
-La CSP del backoffice permette chiamate solo al sito stesso e la sandbox dei plugin non consente di
-estenderla. Il plugin apre quindi la pagina del bridge in un popup (una navigazione, non una chiamata) e
-le due finestre comunicano con `postMessage`, verificando reciprocamente l'origin.
+### Come il backoffice raggiunge il bridge
+La pagina Etichette chiama il bridge direttamente dal browser (`http://127.0.0.1:9180/api/v1/...`):
+- il plugin dichiara `loopback_origins: ["http://127.0.0.1:9180"]` per la sua pagina, e ZenShop aggiunge
+  quell'indirizzo al `connect-src` della CSP di quella pagina soltanto (accetta solo indirizzi loopback);
+- il bridge risponde (CORS) solo ai siti in **Siti autorizzati**, che si gestiscono dal pannello del bridge;
+- Chrome/Edge (142+) chiedono una volta il permesso di "accedere alla rete locale": va concesso.
+
+Il pannello del bridge serve solo alla configurazione e si apre dall'icona: per stampare non deve essere aperto.
 
 ### Sicurezza
 - Ascolta solo su loopback (`127.0.0.1`); rifiuta Host estranei (DNS rebinding).
-- API utilizzabile solo dalla pagina del bridge (header dedicato + controllo Origin).
-- Accetta messaggi solo dagli origin in `allowed_origins`.
+- API del pannello (`/api/...`, configurazione): solo dalla pagina del bridge (header dedicato + controllo Origin).
+- API del backoffice (`/api/v1/printers`, `/api/v1/print`): solo dai siti autorizzati; non espone indirizzi
+  né nomi delle code di stampa, e non permette di cambiare la configurazione.
 - Invia solo a stampanti salvate nella configurazione: su IP privati della LAN o su code di stampa
   installate nel sistema; solo payload ZPL.
 
 ## Limiti noti
 - macOS/Windows: installer non firmati → avviso Gatekeeper/SmartScreen al primo avvio.
-- Il popup del bridge deve restare aperto (anche ridotto a icona) mentre si stampa.
+- Richiede ZenShop con il supporto a `loopback_origins` per le pagine dei plugin.
+- Safari potrebbe convertire in `https` le chiamate a `127.0.0.1` (per via di `upgrade-insecure-requests`):
+  usare Chrome, Edge o Firefox.
 - La ricerca usa `/api/v1/products/sellable-items` (permesso `products:read`), disponibile da ZenShop con
   quella route: una voce per taglia, con il prezzo di listino (senza promozioni).

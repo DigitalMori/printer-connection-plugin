@@ -1,10 +1,11 @@
 // The bridge's local HTTP server.
 //
-// The bridge listens on loopback only. The backoffice never calls it directly (its CSP forbids it):
-// it opens the bridge page in a popup and talks to it with postMessage; that page, served from the
-// bridge's own origin, then calls the local API. The API accepts same-origin requests only and
-// sends data only to printers saved in the configuration: on private network addresses, or to print
-// queues the OS reports as installed.
+// The bridge listens on loopback only and serves two APIs:
+//   - /api/...    its own panel (same-origin only): printers and allowed sites configuration;
+//   - /api/v1/... the ZenShop backoffice (CORS, allowed sites only): list printers and print
+//     (see backoffice.go).
+// It sends data only to printers saved in the configuration: on private network addresses, or to
+// print queues the OS reports as installed.
 package main
 
 import (
@@ -93,6 +94,12 @@ func newHTTPServer(cfgPath string) (*http.Server, error) {
 	mux.HandleFunc("GET /api/system-printers", s.api(s.handleSystemPrinters))
 	mux.HandleFunc("POST /api/test", s.api(s.handleTest))
 	mux.HandleFunc("POST /api/print", s.api(s.handlePrint))
+	mux.HandleFunc("POST /api/origins", s.api(s.handleSaveOrigins))
+	// Backoffice API (cross-origin, allowed sites only).
+	mux.HandleFunc("GET /api/v1/printers", s.backoffice(s.handlePublicPrinters))
+	mux.HandleFunc("OPTIONS /api/v1/printers", s.backoffice(nil))
+	mux.HandleFunc("POST /api/v1/print", s.backoffice(s.handlePrint))
+	mux.HandleFunc("OPTIONS /api/v1/print", s.backoffice(nil))
 
 	return &http.Server{
 		Addr:              cfg.Listen,
@@ -315,10 +322,12 @@ func loadConfig(path string) (Config, error) {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return Config{}, err
 	}
-	for _, o := range cfg.AllowedOrigins {
-		if u, err := url.Parse(o); err != nil || u.Scheme == "" || u.Host == "" || u.Path != "" {
-			return Config{}, fmt.Errorf("allowed_origins: %q non è un origin (es. https://www.example.com)", o)
+	for i, o := range cfg.AllowedOrigins {
+		normalized, err := normalizeOrigin(o)
+		if err != nil {
+			return Config{}, fmt.Errorf("allowed_origins: %w", err)
 		}
+		cfg.AllowedOrigins[i] = normalized
 	}
 	if cfg.Printers == nil {
 		cfg.Printers = []Printer{}

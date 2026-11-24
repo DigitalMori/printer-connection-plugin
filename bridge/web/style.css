@@ -16,3 +16,4 @@ input, select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); 
 button { font: inherit; padding: 6px 12px; border: 1px solid var(--btn); background: var(--btn); color: var(--btnfg); cursor: pointer; }
 button:disabled { opacity: .5; cursor: progress; }
 button.ghost { background: transparent; color: var(--fg); border-color: var(--line); }
+form.row { flex-direction: row; } form.row label { flex: 1; }

@@ -8,9 +8,9 @@
 </head>
 <body>
   <header>
-    <h1>Bridge stampanti</h1>
-    <p id="link" class="muted">In attesa del backoffice…</p>
-    <p class="muted small">Lascia aperta questa finestra mentre stampi: il backoffice invia le etichette tramite lei.</p>
+    <h1>Bridge stampanti ZenShop</h1>
+    <p class="muted small">Configura qui le stampanti: la pagina Etichette di ZenShop le usa direttamente, anche con
+      questa finestra chiusa. Il bridge resta attivo nella barra di stato.</p>
   </header>
 
   <section>
@@ -46,6 +46,17 @@
         <button type="submit">Salva</button>
         <button type="button" id="cancel" class="ghost" hidden>Annulla</button>
       </div>
+    </form>
+  </section>
+
+  <section>
+    <h2>Siti autorizzati</h2>
+    <p class="muted small">Solo questi siti possono vedere le stampanti e stampare tramite il bridge.</p>
+    <ul id="origins"></ul>
+    <p id="noOrigins" class="muted small">Nessun sito autorizzato: il backoffice non può stampare.</p>
+    <form id="originForm" class="row end" autocomplete="off">
+      <label>Indirizzo del backoffice <input id="origin" type="url" required placeholder="https://www.example.com"></label>
+      <button type="submit">Aggiungi</button>
     </form>
   </section>
 

@@ -34,7 +34,7 @@
     {% call ui.card(extra_class="flex flex-col gap-4 lg:sticky lg:top-24") %}
       <div class="flex items-center justify-between gap-2">
         <h2 class="text-base font-semibold text-white">{{ _('Preview') }}</h2>
-        <button type="button" id="lpRefresh" class="zen-btn rounded-md p-2 text-slate-300 hover:text-white hover:bg-white/5" title="{{ _('Connect the print bridge and refresh its printers') }}" aria-label="{{ _('Connect the print bridge and refresh its printers') }}"><i class="ti ti-refresh text-lg"></i></button>
+        <button type="button" id="lpRefresh" class="zen-btn rounded-md p-2 text-slate-300 hover:text-white hover:bg-white/5" title="{{ _('Refresh the print bridge printers') }}" aria-label="{{ _('Refresh the print bridge printers') }}"><i class="ti ti-refresh text-lg"></i></button>
       </div>
       {% call ui.select('lpPrinter', label=_('Printer')) %}{% endcall %}
 
@@ -79,11 +79,9 @@
       fromSku: {{ _('Code 128 from SKU')|tojson }},
       groupBridge: {{ _('Print bridge')|tojson }},
       groupBrowser: {{ _('This browser')|tojson }},
-      bridgeConnectFirst: {{ _('Bridge not connected: press refresh')|tojson }},
+      bridgeConnectFirst: {{ _('Bridge not reachable: start it and press refresh')|tojson }},
       bridgeNoPrinters: {{ _('No printer configured in the bridge')|tojson }},
       bridgeOn: {{ _('Bridge connected')|tojson }},
-      bridgeBadUrl: {{ _('Invalid bridge address.')|tojson }},
-      popupBlocked: {{ _('The browser blocked the bridge window: allow pop-ups for this site.')|tojson }},
       bridgeTimeout: {{ _('The print bridge does not answer. Is it installed and running on this computer?')|tojson }},
       usbPrinter: {{ _('USB printer (direct, WebUSB)')|tojson }},
       systemPrinter: {{ _('System printer (browser print dialog)')|tojson }},
@@ -140,7 +138,6 @@
       $(id).addEventListener("change", () => store.set(id, $(id).value));
       $(id).addEventListener("input", renderPreview);
     });
-    const bridgeUrl = store.get("lpBridgeUrl", "http://127.0.0.1:9180");
 
     // ---- barcode / QR switch ----
     function showCodeType() {
@@ -340,71 +337,40 @@
     }
 
     // ---- network and USB printers through the local print bridge ----
-    // The backoffice CSP forbids calling http://127.0.0.1 directly, so the bridge page is opened in a
-    // popup (a navigation, not a fetch) and the two windows talk with postMessage, both sides
-    // checking the other's origin. The popup then calls its own local API, which talks TCP/9100 or
-    // hands the job to the OS print queue (USB).
-    const BRIDGE_NS = "zs-print-bridge", BRIDGE_WIN = "zsPrintBridge";
-    let bridgeWin = null, bridgeOrigin = null;
-    const bridgeWaiters = [], bridgePending = new Map();
-    window.addEventListener("message", (e) => {
-      const m = e.data;
-      if (!m || m.ns !== BRIDGE_NS || !bridgeOrigin || e.origin !== bridgeOrigin || e.source !== bridgeWin) return;
-      if (m.type === "ready") {
-        // First "ready" (sent by the popup on load): say hello so the bridge registers this window
-        // and pushes later printer-list changes to it.
-        if (!bridgeReady) { try { bridgeWin.postMessage({ ns: BRIDGE_NS, type: "hello" }, bridgeOrigin); } catch (_) {} }
-        bridgeReady = true; bridgePrinters = Array.isArray(m.printers) ? m.printers : [];
-        renderPrinters();
-        bridgeWaiters.splice(0).forEach((fn) => fn());
-      } else if (m.type === "result" && bridgePending.has(m.id)) {
-        bridgePending.get(m.id)(m);
-      }
-    });
-    // Must run inside a click handler, or the browser blocks the popup.
-    function openBridge() {
-      let url;
-      try { url = new URL(bridgeUrl); } catch (_) { throw new Error(M.bridgeBadUrl); }
-      if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error(M.bridgeBadUrl);
-      bridgeOrigin = url.origin;
-      if (!bridgeWin || bridgeWin.closed) {
-        bridgeReady = false;
-        // An empty URL returns the bridge window already open (e.g. after a page reload) without reloading it.
-        bridgeWin = window.open("", BRIDGE_WIN, "popup,width=480,height=680");
-        if (!bridgeWin) throw new Error(M.popupBlocked);
-        let fresh = false;
-        try { fresh = bridgeWin.location.href === "about:blank"; } catch (_) { /* cross-origin: the bridge is already loaded */ }
-        if (fresh) bridgeWin.location.href = url.origin + "/";
-      }
-      try { bridgeWin.postMessage({ ns: BRIDGE_NS, type: "hello" }, bridgeOrigin); } catch (_) {}
+    // The page calls the bridge directly: plugin.py declares it in loopback_origins, so ZenShop adds it to
+    // this page's connect-src. The bridge answers CORS only to the sites authorised in its panel.
+    // Chrome asks once for "local network access" (targetAddressSpace tells it this is a loopback call).
+    const BRIDGE = "http://127.0.0.1:9180"; // must match loopback_origins in plugin.py
+    async function bridgeFetch(path, init) {
+      let res;
+      try {
+        res = await fetch(BRIDGE + path, { mode: "cors", credentials: "omit", targetAddressSpace: "loopback",
+          signal: AbortSignal.timeout(20000), ...init });
+      } catch (_) { throw new Error(M.bridgeTimeout); }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || M.printFailed);
+      return data;
     }
-    function waitBridge(ms) {
-      if (bridgeReady && bridgeWin && !bridgeWin.closed) return Promise.resolve();
-      return new Promise((resolve, reject) => {
-        const t = setTimeout(() => { const i = bridgeWaiters.indexOf(done); if (i >= 0) bridgeWaiters.splice(i, 1); reject(new Error(M.bridgeTimeout)); }, ms);
-        const done = () => { clearTimeout(t); resolve(); };
-        bridgeWaiters.push(done);
-      });
+    async function loadBridge(announce) {
+      try {
+        const data = await bridgeFetch("/api/v1/printers");
+        bridgePrinters = Array.isArray(data.printers) ? data.printers : []; bridgeReady = true;
+        if (announce) status(M.bridgeOn + (data.version ? " · v" + data.version : ""), false);
+      } catch (e) {
+        bridgePrinters = []; bridgeReady = false;
+        if (announce) status(e.message, true);
+      }
+      renderPrinters();
     }
-    async function sendBridge(printer, zpl) {
-      await waitBridge(10000);
-      const id = Date.now().toString(36) + Math.random().toString(36).slice(2);
-      await new Promise((resolve, reject) => {
-        const t = setTimeout(() => { bridgePending.delete(id); reject(new Error(M.bridgeTimeout)); }, 20000);
-        bridgePending.set(id, (m) => { clearTimeout(t); bridgePending.delete(id); m.ok ? resolve() : reject(new Error(m.error || M.printFailed)); });
-        bridgeWin.postMessage({ ns: BRIDGE_NS, type: "print", id, printer, zpl }, bridgeOrigin);
-      });
+    function sendBridge(printer, zpl) {
+      return bridgeFetch("/api/v1/print", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ printer, zpl }) });
     }
     $("lpRefresh").addEventListener("click", async () => {
       const btn = $("lpRefresh");
       if (btn.disabled) return;
       btn.disabled = true; btn.querySelector("i").classList.add("animate-spin");
-      try { openBridge(); say("lpStatus", M.connecting, "info"); await waitBridge(10000); status(M.bridgeOn, false); }
-      catch (e) { status(e.message, true); }
-      finally { btn.disabled = false; btn.querySelector("i").classList.remove("animate-spin"); }
-    });
-    window.addEventListener("focus", () => {
-      if (bridgeWin && bridgeWin.closed && bridgeReady) { bridgeReady = false; renderPrinters(); }
+      say("lpStatus", M.connecting, "info");
+      try { await loadBridge(true); } finally { btn.disabled = false; btn.querySelector("i").classList.remove("animate-spin"); }
     });
 
     // ---- system printer: labels rendered in-page, sized via @page, then window.print() ----
@@ -421,7 +387,7 @@
 
     // ---- print ----
     // The button stays disabled until the job settles, so a double click cannot print twice.
-    // The bridge popup and the WebUSB chooser open synchronously inside the click, before the first await.
+    // The WebUSB chooser opens synchronously inside the click, before the first await.
     $("lpPrint").addEventListener("click", (e) => {
       const viaKeyboard = e.detail === 0, printer = selectedPrinter(), job = readJob(), label = current;
       let ready = Promise.resolve();
@@ -429,8 +395,7 @@
         if (!label) throw new Error(M.pickItem);
         if (!printer.kind) throw new Error(M.choosePrinter);
         LabelEngine.validate(label, job);
-        if (printer.kind === "bridge") openBridge();
-        else if (printer.kind === "usb") ready = pairUsb();
+        if (printer.kind === "usb") ready = pairUsb();
       } catch (err) { status(err.message, true); return; }
       busy($("lpPrint"), M.sending, async () => {
         try {
@@ -450,7 +415,7 @@
     });
 
     // ---- start ----
-    restoreDevice().finally(() => {
+    Promise.allSettled([restoreDevice(), loadBridge(false)]).then(() => {
       renderPrinters();
       if ($("lpPrinter").value) {
         const opt = $("lpPrinter").selectedOptions[0];

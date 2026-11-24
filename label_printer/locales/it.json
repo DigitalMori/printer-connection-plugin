@@ -10,8 +10,6 @@
   "Bridge connected": "Bridge collegato",
   "Product search failed.": "Ricerca prodotti non riuscita.",
   "No printer configured in the bridge": "Nessuna stampante configurata nel bridge",
-  "Invalid bridge address.": "Indirizzo del bridge non valido.",
-  "The browser blocked the bridge window: allow pop-ups for this site.": "Il browser ha bloccato la finestra del bridge: consenti i pop-up per questo sito.",
   "The print bridge does not answer. Is it installed and running on this computer?": "Il bridge di stampa non risponde. È installato e avviato su questo computer?",
   "Printer": "Stampante",
   "Sending…": "Invio…",
@@ -29,7 +27,6 @@
   "Print a barcode": "Stampa codice a barre",
   "Print a QR code": "Stampa codice QR",
   "Products": "Prodotti",
-  "Connect the print bridge and refresh its printers": "Collega il bridge di stampa e aggiorna le stampanti",
   "Copies": "Copie",
   "Width mm": "Larghezza mm",
   "Height mm": "Altezza mm",
@@ -41,9 +38,10 @@
   "Code 128 from SKU": "Code 128 da SKU",
   "Print bridge": "Bridge di stampa",
   "This browser": "Questo browser",
-  "Bridge not connected: press refresh": "Bridge non collegato: premi aggiorna",
   "USB printer (direct, WebUSB)": "Stampante USB (diretta, WebUSB)",
   "Direct printing through the bridge: {name}, {dpi} dpi. The size set here is sent straight to the printer; no driver is needed.": "Stampa diretta tramite bridge: {name}, {dpi} dpi. La misura impostata qui viene inviata direttamente alla stampante; non serve alcun driver.",
   "Direct USB printing from the browser (Chrome, Edge): the size set here is sent straight to the printer.": "Stampa USB diretta dal browser (Chrome, Edge): la misura impostata qui viene inviata direttamente alla stampante.",
-  "System printing: set the same size as here in the printer driver.": "Stampa tramite sistema: configura nel driver della stampante la stessa misura impostata qui."
+  "System printing: set the same size as here in the printer driver.": "Stampa tramite sistema: configura nel driver della stampante la stessa misura impostata qui.",
+  "Refresh the print bridge printers": "Aggiorna le stampanti del bridge",
+  "Bridge not reachable: start it and press refresh": "Bridge non raggiungibile: avvialo e premi aggiorna"
 }
