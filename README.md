@@ -30,14 +30,36 @@ Firma e pacchetto in locale (serve `pip install cryptography`, non serve ZenShop
 Poi Backoffice → Plugin → carica `label_printer.zip`. Per prove locali: `./install.sh /percorso/a/ZenShop`.
 
 ## Bridge (`bridge/`, Go)
-Build per Linux, macOS e Windows su x86_64 e ARM64 (tutto in `dist/`):
+Programma che resta in background con un'icona nella barra di stato (barra dei menu su macOS, area di
+notifica su Windows). Il menu dell'icona ha **Apri pannello** (configurazione delle stampanti),
+**Avvia all'accesso** (attivo dopo l'installazione) ed **Esci**. Se lo si avvia una seconda volta apre
+solo il pannello. Il log è in `printbridge.log`, nella stessa cartella di `config.json`.
 
-    cd bridge && ./build.sh 1.0.0
+### Installazione (file della release)
+| Sistema | File | Note |
+|---|---|---|
+| Windows x64 / ARM | `ZenShopPrintBridge-X.Y.Z-windows-x64-setup.exe` / `…-arm64-setup.exe` | Non servono permessi di amministratore. Alla fine avvia il bridge. Disinstallazione da Impostazioni → App. |
+| macOS (Apple Silicon e Intel) | `ZenShopPrintBridge-X.Y.Z-macos-universal.dmg` | Trascina l'app in Applicazioni e aprila. Non è firmata: al primo avvio macOS la blocca, quindi Impostazioni di Sistema → Privacy e sicurezza → **Apri comunque**. |
+| Debian/Ubuntu | `zenshop-printbridge_X.Y.Z_amd64.deb` / `_arm64.deb` | `sudo apt install ./zenshop-printbridge_….deb`, poi avvialo dal menu delle applicazioni. |
+| Fedora/openSUSE | `zenshop-printbridge-X.Y.Z-1.x86_64.rpm` / `.aarch64.rpm` | `sudo dnf install ./zenshop-printbridge-….rpm`, poi avvialo dal menu delle applicazioni. |
 
-Installazione sul PC del negozio (file in `dist/`):
-- **Linux**: vedi le istruzioni in `printbridge.service` (servizio utente systemd).
-- **macOS**: vedi le istruzioni in `com.zenshop.printbridge.plist` (LaunchAgent).
-- **Windows**: `powershell -ExecutionPolicy Bypass -File install-windows.ps1` (si avvia al login).
+- **Linux, icona di stato:** GNOME mostra l'icona solo con l'estensione "AppIndicator and KStatusNotifierItem
+  Support" (già attiva su Ubuntu). Senza, il bridge funziona lo stesso: il pannello è su `http://127.0.0.1:9180`.
+- **Server o terminale:** `printbridge -headless` avvia il bridge senza icona.
+- **Disinstallare su macOS e Linux:** togli prima la spunta da "Avvia all'accesso" (oppure cancella
+  `~/Library/LaunchAgents/com.zenshop.printbridge.plist` / `~/.config/autostart/zenshop-printbridge.desktop`).
+  Su Windows lo fa il programma di disinstallazione.
+
+### Build
+Gli installer li produce il workflow di release: ogni sistema su un runner proprio, perché l'icona di
+stato su macOS richiede cgo. In locale (Linux e Windows, x86_64 e ARM64, in `dist/`):
+
+    cd bridge && ./build.sh 1.2.0
+
+- macOS (solo su un Mac): `packaging/macos/build-app.sh 1.2.0`
+- Pacchetti Linux: [packaging/linux/nfpm.yaml](packaging/linux/nfpm.yaml) (istruzioni nel file)
+- Installer Windows: [packaging/windows/printbridge.iss](packaging/windows/printbridge.iss) (Inno Setup 6)
+- Icone: `python3 tools/make_icons.py`
 
 Configurazione: al primo avvio viene creato `config.json` nella cartella di configurazione utente
 (`~/.config/zenshop-printbridge/` su Linux, `~/Library/Application Support/zenshop-printbridge/` su macOS,
@@ -72,7 +94,7 @@ le due finestre comunicano con `postMessage`, verificando reciprocamente l'origi
   installate nel sistema; solo payload ZPL.
 
 ## Limiti noti
-- macOS/Windows: eseguibili non firmati → avviso Gatekeeper/SmartScreen al primo avvio.
+- macOS/Windows: installer non firmati → avviso Gatekeeper/SmartScreen al primo avvio.
 - Il popup del bridge deve restare aperto (anche ridotto a icona) mentre si stampa.
 - La ricerca usa `/api/v1/products/sellable-items` (permesso `products:read`), disponibile da ZenShop con
   quella route: una voce per taglia, con il prezzo di listino (senza promozioni).

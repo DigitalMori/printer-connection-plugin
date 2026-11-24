@@ -1,6 +1,7 @@
 # Every push to main checks label_printer/plugin.py: when its version has no release yet
-# (tag vX.Y.Z missing), it builds the print bridge for every OS/arch, signs and zips the plugin,
-# creates the tag and publishes everything as the GitHub release. Otherwise it does nothing.
+# (tag vX.Y.Z missing), it builds the print bridge installers (each OS on its own runner: the
+# status bar icon needs cgo on macOS), signs and zips the plugin, creates the tag and publishes
+# everything as the GitHub release. Otherwise it does nothing.
 # To release: bump `version` in label_printer/plugin.py and push.
 #
 # Required secret: PLUGIN_SIGNING_KEY = content of the Ed25519 private key (PEM) used by
@@ -48,7 +49,8 @@ jobs:
             echo "release=true" >> "$GITHUB_OUTPUT"
           fi
 
-  release:
+  # ---- print bridge: Linux binaries + .deb/.rpm (amd64, arm64) ----
+  linux:
     needs: check
     if: needs.check.outputs.release == 'true'
     runs-on: ubuntu-latest
@@ -56,25 +58,105 @@ jobs:
       VERSION: ${{ needs.check.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-go@v5
         with:
           go-version-file: bridge/go.mod
           cache-dependency-path: bridge/go.sum
-
       - name: Test bridge
         working-directory: bridge
         run: |
           go vet ./...
           go test ./...
+      - name: Build binaries
+        run: |
+          mkdir -p dist
+          for arch in amd64 arm64; do
+            (cd bridge && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath \
+              -ldflags "-s -w -X main.version=$VERSION" -o "../dist/printbridge-linux-$arch" .)
+          done
+      - name: Build .deb and .rpm
+        run: |
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.0
+          for arch in amd64 arm64; do
+            VERSION="$VERSION" ARCH="$arch" BINARY="dist/printbridge-linux-$arch" \
+              envsubst '${VERSION} ${ARCH} ${BINARY}' < packaging/linux/nfpm.yaml > "$RUNNER_TEMP/nfpm.yaml"
+            for format in deb rpm; do nfpm pkg -f "$RUNNER_TEMP/nfpm.yaml" -p "$format" -t dist/; done
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/*
 
-      - name: Build bridge (Linux, macOS, Windows × amd64, arm64)
-        run: ./bridge/build.sh "$VERSION"
+  # ---- print bridge: Windows installers (x64, arm64) ----
+  windows:
+    needs: check
+    if: needs.check.outputs.release == 'true'
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      MSYS_NO_PATHCONV: "1" # keep ISCC's /D and /O switches as they are
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: bridge/go.mod
+          cache-dependency-path: bridge/go.sum
+      - name: Build binaries
+        run: |
+          mkdir -p dist
+          for arch in amd64 arm64; do
+            (cd bridge && CGO_ENABLED=0 GOOS=windows GOARCH=$arch go build -trimpath \
+              -ldflags "-s -w -H=windowsgui -X main.version=$VERSION" -o "../dist/printbridge-windows-$arch.exe" .)
+          done
+      - name: Build installers (Inno Setup)
+        run: |
+          iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          [ -x "$iscc" ] || choco install innosetup -y --no-progress
+          out=$(cygpath -w "$PWD/dist")
+          for pair in amd64:x64 arm64:arm64; do
+            goarch=${pair%%:*}; innoarch=${pair##*:}
+            exe=$(cygpath -w "$PWD/dist/printbridge-windows-$goarch.exe")
+            "$iscc" /Qp "/DAppVersion=$VERSION" "/DArch=$innoarch" "/DSourceExe=$exe" "/O$out" packaging/windows/printbridge.iss
+          done
+          rm dist/printbridge-windows-*.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
 
+  # ---- print bridge: macOS app (universal) in a .dmg ----
+  macos:
+    needs: check
+    if: needs.check.outputs.release == 'true'
+    runs-on: macos-latest
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: bridge/go.mod
+          cache-dependency-path: bridge/go.sum
+      - name: Build app and .dmg
+        run: packaging/macos/build-app.sh "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/*.dmg
+
+  # ---- ZenShop plugin: signed zip ----
+  plugin:
+    needs: check
+    if: needs.check.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
       - name: Sign and package plugin
         env:
           PLUGIN_SIGNING_KEY: ${{ secrets.PLUGIN_SIGNING_KEY }}
@@ -95,13 +177,30 @@ jobs:
             exit 1
           fi
           python3 tools/plugin_package.py pack label_printer dist/label_printer.zip
-          (cd dist && sha256sum label_printer.zip >> SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugin
+          path: dist/label_printer.zip
 
+  # ---- one release with everything ----
+  release:
+    needs: [check, linux, windows, macos, plugin]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "v$VERSION" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "v$VERSION" \
             --generate-notes

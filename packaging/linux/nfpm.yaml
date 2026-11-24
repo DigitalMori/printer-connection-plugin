@@ -1,0 +1,25 @@
+# .deb / .rpm of the ZenShop print bridge (nfpm). ${VERSION}, ${ARCH} (amd64|arm64) and ${BINARY} are
+# filled in with envsubst first (nfpm does not expand variables in every field):
+#   VERSION=1.2.0 ARCH=amd64 BINARY=dist/printbridge-linux-amd64 envsubst < packaging/linux/nfpm.yaml > nfpm.yaml
+#   nfpm pkg -f nfpm.yaml -p deb -t dist/
+name: zenshop-printbridge
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+section: utils
+priority: optional
+maintainer: ZenShop
+description: |
+  Bridge di stampa etichette per ZenShop.
+  Resta in background con un'icona nella barra di stato e invia le etichette ZPL
+  alle stampanti di rete o USB per il backoffice ZenShop.
+license: AGPL-3.0
+contents:
+  - src: ${BINARY}
+    dst: /usr/bin/zenshop-printbridge
+    file_info:
+      mode: 0755
+  - src: packaging/linux/zenshop-printbridge.desktop
+    dst: /usr/share/applications/zenshop-printbridge.desktop
+  - src: bridge/assets/icon.png
+    dst: /usr/share/icons/hicolor/512x512/apps/zenshop-printbridge.png

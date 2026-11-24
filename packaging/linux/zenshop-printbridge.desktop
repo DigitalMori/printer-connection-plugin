@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=ZenShop Print Bridge
+Comment=Bridge di stampa etichette per ZenShop
+Exec=zenshop-printbridge
+Icon=zenshop-printbridge
+Terminal=false
+Categories=Utility;

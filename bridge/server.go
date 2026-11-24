@@ -1,5 +1,4 @@
-// ZenShop print bridge: forwards ZPL/BPL-Z jobs from the backoffice to label printers on the LAN
-// (raw TCP) or attached over USB (raw job through the OS print queue).
+// The bridge's local HTTP server.
 //
 // The bridge listens on loopback only. The backoffice never calls it directly (its CSP forbids it):
 // it opens the bridge page in a popup and talks to it with postMessage; that page, served from the
@@ -14,7 +13,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"io/fs"
@@ -68,35 +66,21 @@ type server struct {
 	transports Transports
 }
 
-func main() {
-	defaultPath := ""
-	if dir, err := os.UserConfigDir(); err == nil {
-		defaultPath = filepath.Join(dir, "zenshop-printbridge", "config.json")
-	}
-	cfgPath := flag.String("config", defaultPath, "configuration file (created on first run)")
-	showVersion := flag.Bool("version", false, "print the version and exit")
-	flag.Parse()
-	if *showVersion {
-		fmt.Println(version)
-		return
-	}
-	if *cfgPath == "" {
-		log.Fatal("no configuration path: pass -config")
-	}
-
-	cfg, err := loadConfig(*cfgPath)
+// newHTTPServer loads the configuration and builds the bridge's HTTP server (not listening yet).
+func newHTTPServer(cfgPath string) (*http.Server, error) {
+	cfg, err := loadConfig(cfgPath)
 	if err != nil {
-		log.Fatalf("config %s: %v", *cfgPath, err)
+		return nil, fmt.Errorf("config %s: %w", cfgPath, err)
 	}
 	host, port, err := net.SplitHostPort(cfg.Listen)
 	if err != nil {
-		log.Fatalf("listen %q: %v", cfg.Listen, err)
+		return nil, fmt.Errorf("listen %q: %w", cfg.Listen, err)
 	}
 	if !isLoopbackHost(host) {
-		log.Fatalf("listen %q: only loopback addresses are allowed (127.0.0.1, ::1, localhost)", cfg.Listen)
+		return nil, fmt.Errorf("listen %q: only loopback addresses are allowed (127.0.0.1, ::1, localhost)", cfg.Listen)
 	}
 
-	s := &server{cfg: cfg, path: *cfgPath, transports: defaultTransports(), selfHosts: map[string]bool{
+	s := &server{cfg: cfg, path: cfgPath, transports: defaultTransports(), selfHosts: map[string]bool{
 		"127.0.0.1:" + port: true, "localhost:" + port: true, "[::1]:" + port: true,
 	}}
 
@@ -110,15 +94,13 @@ func main() {
 	mux.HandleFunc("POST /api/test", s.api(s.handleTest))
 	mux.HandleFunc("POST /api/print", s.api(s.handlePrint))
 
-	srv := &http.Server{
+	return &http.Server{
 		Addr:              cfg.Listen,
 		Handler:           s.guard(mux),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
-	}
-	log.Printf("ZenShop print bridge %s on http://%s (config: %s)", version, cfg.Listen, *cfgPath)
-	log.Fatal(srv.ListenAndServe())
+	}, nil
 }
 
 // guard rejects foreign Host headers and sets the bridge page's security headers.
