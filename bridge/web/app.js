@@ -2,7 +2,7 @@
 // Bridge panel: configures printers and allowed sites through the bridge's same-origin API.
 // The ZenShop backoffice talks to the bridge directly (/api/v1, see backoffice.go), not through this page.
 const $ = (id) => document.getElementById(id);
-let allowed = [], printers = [], version = "", queues = null;
+let allowed = [], printers = [], version = "", queues = null, queueReq = 0;
 const isSystem = (p) => p.type === "system";
 const target = (p) => isSystem(p) ? `USB · ${p.queue}` : `${p.host}:${p.port}`;
 
@@ -27,28 +27,51 @@ async function api(path, opts = {}) {
   return data;
 }
 
-// ---- messages: each under the control that caused it; confirmations clear after 5 s ----
+// ---- messages: live regions stay mounted; confirmations clear after 5 s if unchanged ----
 const msgTimers = {};
 function say(slot, msg, kind) {
   const el = $(slot);
   clearTimeout(msgTimers[slot]);
-  el.hidden = !msg; el.textContent = msg || "";
+  el.textContent = msg || "";
   el.className = "msg" + (kind === "ok" ? " ok" : kind === "err" ? " err" : "");
-  el.setAttribute("role", kind === "err" ? "alert" : "status");
-  if (kind === "ok") msgTimers[slot] = setTimeout(() => say(slot, ""), 5000);
+  if (kind === "ok" && msg) {
+    msgTimers[slot] = setTimeout(() => { if (el.textContent === msg) say(slot, ""); }, 5000);
+  }
 }
 
 // Two-step button instead of confirm(): native web views (WKWebView) may not show JS dialogs.
-function confirmClick(button, slot, question, action) {
+let armed = null;
+function disarm(clearMsg = true) {
+  if (!armed) return;
+  const { button, label, slot, question, timer } = armed;
+  clearTimeout(timer);
+  armed = null;
+  if (button.isConnected) {
+    button.dataset.armed = "";
+    button.textContent = label;
+  }
+  if (clearMsg && $(slot).textContent === question) say(slot, "");
+}
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && armed) disarm(true); });
+
+function confirmClick(button, slot, question, action, busyLabel = "Rimozione…") {
   const label = button.textContent;
   button.onclick = async () => {
+    if (button.disabled) return;
     if (button.dataset.armed !== "1") {
-      button.dataset.armed = "1"; button.textContent = "Conferma"; say(slot, question);
-      setTimeout(() => { if (button.isConnected && button.dataset.armed === "1") { button.dataset.armed = ""; button.textContent = label; say(slot, ""); } }, 4000);
+      disarm(true);
+      button.dataset.armed = "1";
+      button.textContent = "Conferma";
+      say(slot, question);
+      const timer = setTimeout(() => { if (armed && armed.button === button) disarm(true); }, 10000);
+      armed = { button, label, slot, question, timer };
       return;
     }
-    button.dataset.armed = ""; button.textContent = label;
-    await action();
+    disarm(false);
+    button.disabled = true;
+    button.textContent = busyLabel;
+    try { await action(); }
+    finally { if (button.isConnected) { button.disabled = false; button.textContent = label; } }
   };
   return button;
 }
@@ -63,21 +86,31 @@ function render() {
     const n = document.createElement("span"); n.textContent = p.name;
     const d = document.createElement("span"); d.className = "muted small"; d.textContent = `${target(p)} · ${p.dpi} dpi`;
     info.append(n, d);
-    const btn = (label, fn, cls = "ghost") => { const b = document.createElement("button"); b.type = "button"; b.className = cls; b.textContent = label; if (fn) b.onclick = fn; return b; };
+    const btn = (label, ariaLabel, fn, cls = "ghost") => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = cls; b.textContent = label; b.setAttribute("aria-label", ariaLabel);
+      if (fn) b.onclick = fn;
+      return b;
+    };
     const actions = document.createElement("div"); actions.className = "actions";
     actions.append(
-      btn("Prova", async (ev) => {
+      btn("Prova", `Prova ${p.name}`, async (ev) => {
         const b = ev.currentTarget; if (b.disabled) return;
         b.disabled = true; b.textContent = "Verifica…"; say("printersMsg", `Verifica di «${p.name}»…`);
         try { await api("/api/test", { method: "POST", body: { printer: p.id } }); say("printersMsg", `«${p.name}» raggiungibile.`, "ok"); }
         catch (e) { say("printersMsg", e.message, "err"); }
         finally { b.disabled = false; b.textContent = "Prova"; }
       }),
-      btn("Modifica", () => edit(p)),
-      confirmClick(btn("Elimina", null, "ghost danger"), "printersMsg", `Premi «Conferma» per eliminare «${p.name}».`, async () => {
-        try { printers = await api("/api/printers/" + encodeURIComponent(p.id), { method: "DELETE" }); render(); say("printersMsg", `«${p.name}» eliminata.`, "ok"); }
-        catch (e) { say("printersMsg", e.message, "err"); }
-      }));
+      btn("Modifica", `Modifica ${p.name}`, () => edit(p)),
+      confirmClick(btn("Elimina", `Elimina ${p.name}`, null, "ghost danger"), "printersMsg",
+        `Premi «Conferma» per eliminare «${p.name}» (Esc per annullare).`, async () => {
+          try {
+            printers = await api("/api/printers/" + encodeURIComponent(p.id), { method: "DELETE" });
+            if ($("pid").value === p.id) edit(null);
+            render();
+            say("printersMsg", `«${p.name}» eliminata.`, "ok");
+          } catch (e) { say("printersMsg", e.message, "err"); }
+        }, "Eliminazione…"));
     li.append(info, actions);
     ul.append(li);
   }
@@ -85,12 +118,26 @@ function render() {
 
 // ---- system (USB) print queues ----
 async function loadQueues(selected) {
+  const req = ++queueReq;
   const sel = $("pqueue"), btn = $("reloadQueues");
   btn.disabled = true;
+  if (!sel.options.length) {
+    const loading = new Option("Caricamento stampanti di sistema…", "", true, true);
+    loading.disabled = true;
+    sel.replaceChildren(loading);
+  }
   let failed = false;
-  try { queues = (await api("/api/system-printers")).printers || []; say("formMsg", ""); }
-  catch (e) { queues = []; failed = true; say("formMsg", e.message, "err"); }
-  finally { btn.disabled = false; }
+  try {
+    const data = await api("/api/system-printers");
+    if (req !== queueReq) return;
+    queues = data.printers || [];
+    say("formMsg", "");
+  } catch (e) {
+    if (req !== queueReq) return;
+    queues = []; failed = true; say("formMsg", e.message, "err");
+  } finally {
+    if (req === queueReq) btn.disabled = false;
+  }
   sel.replaceChildren();
   const names = selected && !queues.includes(selected) ? [selected, ...queues] : queues;
   if (!names.length) {
@@ -102,20 +149,19 @@ async function loadQueues(selected) {
 }
 $("reloadQueues").onclick = () => loadQueues($("pqueue").value);
 
-function showType(type) {
+function showType(type, selectedQueue = "") {
   const sys = type === "system";
   $("ptype").value = sys ? "system" : "network";
   $("netFields").hidden = sys; $("sysFields").hidden = !sys;
   $("phost").required = !sys;
-  if (sys && queues === null) loadQueues("");
+  if (sys && (queues === null || selectedQueue)) loadQueues(selectedQueue);
 }
 $("ptype").onchange = () => showType($("ptype").value);
 
 function edit(p) {
   $("pid").value = p ? p.id : ""; $("pname").value = p ? p.name : ""; $("phost").value = p && p.host ? p.host : "";
   $("pport").value = p && p.port ? p.port : 9100; $("pdpi").value = p ? String(p.dpi) : "203";
-  showType(p && isSystem(p) ? "system" : "network");
-  if (p && isSystem(p)) loadQueues(p.queue);
+  showType(p && isSystem(p) ? "system" : "network", p && isSystem(p) ? p.queue : "");
   $("formTitle").textContent = p ? `Modifica «${p.name}»` : "Aggiungi stampante";
   $("save").textContent = p ? "Salva modifiche" : "Aggiungi stampante";
   $("cancel").hidden = !p;
@@ -125,15 +171,26 @@ function edit(p) {
 $("cancel").onclick = () => edit(null);
 $("form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  const saveBtn = $("save"), cancelBtn = $("cancel");
+  if (saveBtn.disabled) return;
+  const type = $("ptype").value, body = { id: $("pid").value, name: $("pname").value, type, dpi: Number($("pdpi").value) };
+  if (type === "system") body.queue = $("pqueue").value;
+  else { body.host = $("phost").value; body.port = Number($("pport").value); }
+  const editing = Boolean(body.id), prevLabel = saveBtn.textContent;
+  saveBtn.disabled = true; cancelBtn.disabled = true;
+  saveBtn.textContent = editing ? "Salvataggio…" : "Aggiunta…";
+  let saved = false;
   try {
-    const type = $("ptype").value, body = { id: $("pid").value, name: $("pname").value, type, dpi: Number($("pdpi").value) };
-    if (type === "system") body.queue = $("pqueue").value;
-    else { body.host = $("phost").value; body.port = Number($("pport").value); }
-    const editing = Boolean(body.id);
     printers = await api("/api/printers", { method: "POST", body });
+    saved = true;
     edit(null); render();
     say("formMsg", editing ? "Modifiche salvate." : "Stampante aggiunta: nella pagina Etichette di ZenShop premi aggiorna per vederla.", "ok");
-  } catch (err) { say("formMsg", err.message, "err"); }
+  } catch (err) {
+    say("formMsg", err.message, "err");
+  } finally {
+    saveBtn.disabled = false; cancelBtn.disabled = false;
+    if (!saved) saveBtn.textContent = prevLabel;
+  }
 });
 
 // ---- allowed sites ----
@@ -144,28 +201,52 @@ function renderOrigins() {
   for (const o of allowed) {
     const li = document.createElement("li"), info = document.createElement("div"), b = document.createElement("button");
     info.className = "info"; info.textContent = o;
-    b.type = "button"; b.className = "ghost danger"; b.textContent = "Rimuovi";
-    confirmClick(b, "originsMsg", `Premi «Conferma» per rimuovere ${o}: da quel sito non si potrà più stampare.`,
+    b.type = "button"; b.className = "ghost danger"; b.textContent = "Rimuovi"; b.setAttribute("aria-label", `Rimuovi ${o}`);
+    confirmClick(b, "originsMsg", `Premi «Conferma» per rimuovere ${o}: da quel sito non si potrà più stampare (Esc per annullare).`,
       () => saveOrigins(allowed.filter((x) => x !== o), `${o} rimosso.`));
     li.append(info, b);
     ul.append(li);
   }
 }
 async function saveOrigins(list, done) {
-  try { allowed = await api("/api/origins", { method: "POST", body: { origins: list } }); renderOrigins(); say("originsMsg", done, "ok"); return true; }
-  catch (e) { say("originsMsg", e.message, "err"); return false; }
+  try {
+    const prev = allowed.length;
+    allowed = await api("/api/origins", { method: "POST", body: { origins: list } });
+    renderOrigins();
+    say("originsMsg", typeof done === "function" ? done(prev, allowed.length) : done, "ok");
+    return true;
+  } catch (e) { say("originsMsg", e.message, "err"); return false; }
 }
 $("originForm").addEventListener("submit", async (e) => {
   e.preventDefault();
-  if (await saveOrigins([...allowed, $("origin").value], "Sito autorizzato: da lì ora si può stampare.")) $("origin").value = "";
+  const btn = $("originSave");
+  if (btn.disabled) return;
+  btn.disabled = true; btn.textContent = "Salvataggio…";
+  try {
+    const ok = await saveOrigins([...allowed, $("origin").value], (before, after) =>
+      after === before ? "Sito già autorizzato." : "Sito autorizzato: da lì ora si può stampare.");
+    if (ok) $("origin").value = "";
+  } finally {
+    btn.disabled = false; btn.textContent = "Autorizza";
+  }
 });
 
-(async function init() {
+async function init() {
+  $("loading").hidden = false;
+  $("initErr").hidden = true;
+  say("printersMsg", "");
   try {
     const cfg = await api("/api/config");
     allowed = cfg.allowed_origins || []; printers = cfg.printers || []; version = cfg.version;
     $("version").textContent = version;
+    $("loading").hidden = true;
     render(); renderOrigins();
     showType("network");
-  } catch (e) { say("printersMsg", "Configurazione non leggibile: " + e.message, "err"); }
-})();
+  } catch (e) {
+    $("loading").hidden = true;
+    $("initErr").hidden = false;
+    say("printersMsg", "Configurazione non leggibile: " + e.message, "err");
+  }
+}
+$("retryInit").onclick = init;
+init();

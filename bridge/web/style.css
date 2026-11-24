@@ -2,37 +2,46 @@
   color-scheme: light dark;
   --bg: #f8fafc; --fg: #0f172a; --muted: #64748b; --line: #e2e8f0; --field: #7c8ba1;
   --ok: #047857; --err: #dc2626; --btn: #0f172a; --btnfg: #fff; --focus: #2563eb;
+  --btn-hover: #1e293b; --ghost-hover: #e2e8f0; --err-hover: #fee2e2;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #0b1120; --fg: #e2e8f0; --muted: #94a3b8; --line: #1e293b; --field: #56657b;
     --ok: #34d399; --err: #f87171; --btn: #e2e8f0; --btnfg: #0b1120; --focus: #60a5fa;
+    --btn-hover: #cbd5e1; --ghost-hover: #1e293b; --err-hover: #2a1215;
   }
 }
 * { box-sizing: border-box; }
-body { margin: 0; padding: 16px; font: 14px/1.4 system-ui, sans-serif; background: var(--bg); color: var(--fg); }
-h1 { font-size: 18px; margin: 0 0 4px; } h2 { font-size: 14px; font-weight: 600; margin: 20px 0 8px; }
-.muted { color: var(--muted); } .small { font-size: 12px; }
+body { margin: 0 auto; max-width: 600px; padding: 1rem; font: 0.875rem/1.4 system-ui, sans-serif; background: var(--bg); color: var(--fg); }
+h1 { font-size: 1.125rem; margin: 0 0 0.25rem; } h2 { font-size: 0.875rem; font-weight: 600; margin: 1.25rem 0 0.5rem; }
+.muted { color: var(--muted); } .small { font-size: 0.75rem; }
 ul { list-style: none; margin: 0; padding: 0; }
-li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
 li .info { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; } li .info span { display: block; }
-li .actions { display: flex; gap: 8px; }
-form { display: flex; flex-direction: column; gap: 10px; }
-label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); flex: 1; }
+li .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+form { display: flex; flex-direction: column; gap: 0.625rem; }
+label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.75rem; color: var(--muted); flex: 1; min-width: 0; }
 /* Field edges at 3:1 against the background (WCAG 1.4.11), so empty fields are visible. */
-input, select { font: inherit; padding: 6px 8px; border: 1px solid var(--field); background: transparent; color: var(--fg); }
-input::placeholder { color: var(--muted); opacity: .8; }
-.row { display: flex; gap: 8px; } .row.end { align-items: flex-end; }
-.group { display: flex; flex-direction: column; gap: 10px; }
+input, select { font: inherit; padding: 0.375rem 0.5rem; border: 1px solid var(--field); background: transparent; color: var(--fg); min-width: 0; max-width: 100%; }
+input::placeholder { color: var(--muted); opacity: 1; }
+.row { display: flex; flex-wrap: wrap; gap: 0.5rem; } .row.end { align-items: flex-end; }
+.group { display: flex; flex-direction: column; gap: 0.625rem; }
 [hidden] { display: none !important; }
-button { font: inherit; padding: 6px 12px; border: 1px solid var(--btn); background: var(--btn); color: var(--btnfg); cursor: pointer; }
+button { font: inherit; padding: 0.375rem 0.75rem; border: 1px solid var(--btn); background: var(--btn); color: var(--btnfg); cursor: pointer; }
+button:hover:not(:disabled) { background: var(--btn-hover); border-color: var(--btn-hover); }
+button:active:not(:disabled) { opacity: .85; }
 button:disabled { opacity: .5; cursor: progress; }
 button.ghost { background: transparent; color: var(--fg); border-color: var(--field); }
+button.ghost:hover:not(:disabled) { background: var(--ghost-hover); border-color: var(--field); }
 button.danger { color: var(--err); }
+button.danger:hover:not(:disabled) { background: var(--err-hover); border-color: var(--err); }
 button.danger[data-armed="1"] { background: var(--err); border-color: var(--err); color: var(--bg); }
+button.danger[data-armed="1"]:hover:not(:disabled) { opacity: .9; background: var(--err); border-color: var(--err); }
 :is(button, input, select):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-form.row { flex-direction: row; } form.row label { flex: 1; }
-/* Messages sit under the control that caused them. */
-.msg { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+form.row { flex-direction: row; flex-wrap: wrap; } form.row label { flex: 1 1 14rem; min-width: 0; }
+/* Messages stay mounted for screen readers and collapse when empty. */
+.msg { margin: 0.5rem 0 0; font-size: 0.75rem; color: var(--muted); }
+.msg:empty { margin: 0; }
 .msg.ok { color: var(--ok); } .msg.err { color: var(--err); }
-footer { margin-top: 20px; }
+#initErr { margin-top: 0.5rem; }
+footer { margin-top: 1.25rem; }

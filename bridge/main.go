@@ -108,13 +108,16 @@ func main() {
 	}
 
 	auto := newAutostart()
+	launcher := newSettingsLauncher(*cfgPath)
 	if firstRun {
 		// Installed to run in the background: start at login unless the user turns it off from the icon.
 		if err := auto.SetEnabled(true); err != nil {
 			log.Printf("autostart: %v", err)
 		}
+		// Open settings on first run so the user can add printers and authorize the backoffice right away.
+		launcher.Open()
 	}
-	runTray(trayOptions{Listen: srv.Addr, Autostart: auto, OpenSettings: newSettingsLauncher(*cfgPath).Open}, shutdown)
+	runTray(trayOptions{Listen: srv.Addr, Autostart: auto, OpenSettings: launcher.Open}, shutdown)
 }
 
 func panelURL(addr, token string) string {
