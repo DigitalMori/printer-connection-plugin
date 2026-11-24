@@ -6,100 +6,53 @@
     #lpPrintArea { display: block !important; }
     #lpPrintArea svg { display: block; page-break-after: always; break-after: page; }
   }
+  #lpPreview svg { display: block; width: 100%; height: 100%; }
+  #lpList { max-height: calc(100vh - 15rem); }
 </style>
 <main class="w-full p-5 sm:p-6 lg:p-8 flex-1 flex flex-col gap-5">
   {% call ui.sticky_bar() %}
-    {{ ui.page_header(title=_('Label printer'), subtitle=_('Print product labels on the printer connected to this computer'), icon='ti ti-printer') }}
+    {{ ui.page_header(title=_('Labels'), icon='ti ti-printer') }}
   {% endcall %}
 
-  <div class="grid gap-5 lg:grid-cols-2">
-    <div class="flex flex-col gap-5">
-      {% call ui.card(extra_class="flex flex-col gap-3") %}
-        {{ ui.field('lpSearch', label=_('Search product (name, SKU or barcode)'), type='search', hint=_('With a barcode scanner, press Enter to fill in the label.'), attrs='autocomplete="off"') }}
-        <ul id="lpResults" class="flex flex-col divide-y divide-white/5 max-h-64 overflow-y-auto text-xs"></ul>
-        <p id="lpSearchMsg" class="hidden text-xs" aria-live="polite"></p>
-      {% endcall %}
-
-      {% call ui.card() %}
-        <form id="lpForm" data-lp-preview novalidate>
-          {% call ui.section(_('Product')) %}
-            <div class="grid grid-cols-2 gap-4">
-              {{ ui.field('lpName', label=_('Name'), extra_class='col-span-2', attrs='maxlength="150"') }}
-              {{ ui.field('lpVariant', label=_('Variant'), attrs='maxlength="150"') }}
-              {{ ui.field('lpSize', label=_('Size'), attrs='maxlength="50"') }}
-              {{ ui.field('lpCode', label=_('Barcode'), hint=_('If empty, the SKU is printed.'), attrs='maxlength="64" autocomplete="off"') }}
-              {{ ui.field('lpSku', label=_('SKU'), attrs='maxlength="100"') }}
-              {{ ui.field('lpPrice', label=_('Price (€)'), attrs='inputmode="decimal" autocomplete="off"') }}
-              {{ ui.field('lpCopies', label=_('Copies'), type='number', value='1', attrs='min="1" max="100"') }}
-            </div>
-          {% endcall %}
-        </form>
+  <div class="grid gap-5 lg:grid-cols-[minmax(0,1fr)_28rem] items-start">
+    {# ---- left: search, code type switch, sellable items ---- #}
+    <div class="flex flex-col gap-3 min-w-0">
+      <div class="flex items-center gap-2">
+        {{ ui.search_input('lpSearch', _('Search product / SKU / barcode')) }}
+        <div class="inline-flex shrink-0 rounded-md border border-white/10 overflow-hidden" role="group" aria-label="{{ _('Code type') }}">
+          <button type="button" data-lp-code="barcode" class="lp-code zen-btn px-3 py-2 text-sm bg-slate-800 text-slate-200" title="{{ _('Print a barcode') }}" aria-label="{{ _('Print a barcode') }}"><i class="ti ti-barcode"></i></button>
+          <button type="button" data-lp-code="qr" class="lp-code zen-btn px-3 py-2 text-sm bg-slate-800 text-slate-200" title="{{ _('Print a QR code') }}" aria-label="{{ _('Print a QR code') }}"><i class="ti ti-qrcode"></i></button>
+        </div>
+      </div>
+      {% call ui.card(extra_class="!p-0 overflow-hidden") %}
+        <ul id="lpList" class="flex flex-col divide-y divide-white/5 overflow-y-auto" aria-label="{{ _('Products') }}"></ul>
+        <p id="lpSearchMsg" class="hidden text-xs px-4 py-3" aria-live="polite"></p>
       {% endcall %}
     </div>
 
-    <div class="flex flex-col gap-5">
-      {% call ui.card(extra_class="flex flex-col gap-3") %}
-        {% call ui.section(_('Preview')) %}
-          <div id="lpPreview" role="img" class="bg-white p-2 max-w-full overflow-auto self-start"></div>
-          <p id="lpPreviewMsg" class="hidden text-xs" aria-live="polite"></p>
-        {% endcall %}
-      {% endcall %}
+    {# ---- right: preview, printer, copies and size, print ---- #}
+    {% call ui.card(extra_class="flex flex-col gap-4 lg:sticky lg:top-24") %}
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="text-base font-semibold text-white">{{ _('Preview') }}</h2>
+        <button type="button" id="lpRefresh" class="zen-btn rounded-md p-2 text-slate-300 hover:text-white hover:bg-white/5" title="{{ _('Connect the print bridge and refresh its printers') }}" aria-label="{{ _('Connect the print bridge and refresh its printers') }}"><i class="ti ti-refresh text-lg"></i></button>
+      </div>
+      {% call ui.select('lpPrinter', label=_('Printer')) %}{% endcall %}
 
-      {% call ui.card(extra_class="flex flex-col gap-5") %}
-        {% call ui.section(_('Printer')) %}
-          {% call ui.select('lpMode', label=_('Connection')) %}
-            <option value="bridge">{{ _('Print bridge (network or USB)') }}</option>
-            <option value="usb">{{ _('Thermal printer via USB (direct, ZPL/BPL-Z)') }}</option>
-            <option value="system">{{ _('System printer (browser print dialog)') }}</option>
-          {% endcall %}
-          <div id="lpBridgeRow" class="flex flex-col gap-3">
-            <div class="flex flex-wrap items-center gap-2">
-              {{ ui.button(_('Connect print bridge'), variant='secondary', id='lpBridgeOpen') }}
-              <span id="lpBridgeState" class="text-xs text-slate-400" aria-live="polite">{{ _('Bridge not connected') }}</span>
-            </div>
-            {% call ui.select('lpBridgePrinter', label=_('Bridge printer')) %}{% endcall %}
-            <details class="text-xs text-slate-400">
-              <summary class="cursor-pointer hover:text-white">{{ _('Bridge address') }}</summary>
-              {{ ui.field('lpBridgeUrl', value='http://127.0.0.1:9180', extra_class='mt-2', attrs='autocomplete="off" aria-label="' ~ _('Bridge address') ~ '"') }}
-            </details>
-          </div>
-          <div id="lpUsbRow" class="flex flex-wrap items-center gap-2">
-            {{ ui.button(_('Choose USB printer'), variant='secondary', id='lpPair') }}
-            <span id="lpUsbName" class="text-xs text-slate-400">{{ _('No printer selected') }}</span>
-          </div>
-          <p id="lpUsbUnsupported" class="hidden text-xs text-amber-400">{{ _('This browser does not support WebUSB. Use Chrome, Edge or Chromium, or the system printer option.') }}</p>
-        {% endcall %}
+      <div id="lpPreviewBox" class="relative w-full bg-white rounded-md overflow-hidden" style="aspect-ratio: 40 / 30">
+        <div id="lpPreview" role="img" class="absolute inset-0"></div>
+        <p id="lpPreviewMsg" class="absolute inset-0 flex items-center justify-center text-center text-sm text-slate-500 px-4" aria-live="polite"></p>
+      </div>
 
-        <div data-lp-preview>
-          {% call ui.section(_('Label format')) %}
-            <div class="grid grid-cols-2 gap-4">
-              {{ ui.field('lpWidth', label=_('Width (mm)'), type='number', value='50', attrs='min="20" max="120" step="1"') }}
-              {{ ui.field('lpHeight', label=_('Height (mm)'), type='number', value='30', attrs='min="15" max="200" step="1"') }}
-              {% call ui.select('lpCodeType', label=_('Code type')) %}
-                <option value="barcode">{{ _('Barcode (EAN-13 / Code 128)') }}</option>
-                <option value="qr">{{ _('QR code') }}</option>
-              {% endcall %}
-              {% call ui.select('lpDpi', label=_('Printer resolution')) %}
-                <option value="203">203 dpi</option>
-                <option value="300">300 dpi</option>
-                <option value="600">600 dpi</option>
-              {% endcall %}
-            </div>
-          {% endcall %}
-        </div>
+      <div class="grid grid-cols-3 gap-3">
+        {{ ui.field('lpCopies', label=_('Copies'), type='number', value='1', attrs='min="1" max="100" step="1"') }}
+        {{ ui.field('lpWidth', label=_('Width mm'), type='number', value='40', attrs='min="20" max="120" step="1"') }}
+        {{ ui.field('lpHeight', label=_('Height mm'), type='number', value='30', attrs='min="15" max="200" step="1"') }}
+      </div>
 
-        <div class="flex flex-col gap-3 pt-4 border-t border-white/10">
-          <div class="flex flex-wrap items-center gap-3">
-            {{ ui.button(_('Print'), icon='ti ti-printer', variant='primary', id='lpPrint') }}
-            <p id="lpStatus" class="hidden text-xs" aria-live="polite"></p>
-          </div>
-          <details id="lpZplBox" class="text-xs text-slate-400">
-            <summary class="cursor-pointer hover:text-white">{{ _('Show printer code') }}</summary>
-            <pre id="lpZpl" class="mt-2 text-xs text-slate-300 bg-slate-950 border border-white/10 rounded-md p-3 overflow-auto"></pre>
-          </details>
-        </div>
-      {% endcall %}
-    </div>
+      {{ ui.button(_('Print labels'), icon='ti ti-printer', variant='primary', id='lpPrint', extra_class='w-full justify-center', disabled=True) }}
+      <p id="lpStatus" class="hidden text-xs" aria-live="polite"></p>
+      <p id="lpHint" class="text-xs text-slate-400"></p>
+    {% endcall %}
   </div>
 </main>
 <div id="lpPrintArea" aria-hidden="true"></div>
@@ -112,25 +65,32 @@
     "use strict";
     const $ = (id) => document.getElementById(id);
     const M = {
-      noPrinter: {{ _('No printer selected')|tojson }},
-      choosePrinter: {{ _('Choose a USB printer first.')|tojson }},
       sent: {{ _('Labels sent to the printer.')|tojson }},
       sending: {{ _('Sending…')|tojson }},
       connecting: {{ _('Connecting…')|tojson }},
       printFailed: {{ _('Printing failed. Check the printer and try again.')|tojson }},
       noResults: {{ _('No products found.')|tojson }},
-      invalidPrice: {{ _('Enter a valid price.')|tojson }},
-      noUsb: {{ _('This browser does not support WebUSB. Use Chrome, Edge or Chromium, or the system printer option.')|tojson }},
-      noEndpoint: {{ _('The selected device has no writable printer endpoint.')|tojson }},
       searchFailed: {{ _('Product search failed.')|tojson }},
-      bridgeOff: {{ _('Bridge not connected')|tojson }},
-      bridgeOn: {{ _('Bridge connected')|tojson }},
-      bridgeConnectFirst: {{ _('Connect the bridge first')|tojson }},
+      pickItem: {{ _('Select a variant.')|tojson }},
+      choosePrinter: {{ _('Select a printer.')|tojson }},
+      restored: {{ _('Last printer restored: {name}.')|tojson }},
+      size: {{ _('Size {size}')|tojson }},
+      fromSku: {{ _('Code 128 from SKU')|tojson }},
+      groupBridge: {{ _('Print bridge')|tojson }},
+      groupBrowser: {{ _('This browser')|tojson }},
+      bridgeConnectFirst: {{ _('Bridge not connected: press refresh')|tojson }},
       bridgeNoPrinters: {{ _('No printer configured in the bridge')|tojson }},
+      bridgeOn: {{ _('Bridge connected')|tojson }},
       bridgeBadUrl: {{ _('Invalid bridge address.')|tojson }},
       popupBlocked: {{ _('The browser blocked the bridge window: allow pop-ups for this site.')|tojson }},
       bridgeTimeout: {{ _('The print bridge does not answer. Is it installed and running on this computer?')|tojson }},
-      chooseNetPrinter: {{ _('Choose a bridge printer first.')|tojson }},
+      usbPrinter: {{ _('USB printer (direct, WebUSB)')|tojson }},
+      systemPrinter: {{ _('System printer (browser print dialog)')|tojson }},
+      noUsb: {{ _('This browser does not support WebUSB. Use Chrome, Edge or Chromium, or the system printer option.')|tojson }},
+      noEndpoint: {{ _('The selected device has no writable printer endpoint.')|tojson }},
+      hintBridge: {{ _('Direct printing through the bridge: {name}, {dpi} dpi. The size set here is sent straight to the printer; no driver is needed.')|tojson }},
+      hintUsb: {{ _('Direct USB printing from the browser (Chrome, Edge): the size set here is sent straight to the printer.')|tojson }},
+      hintSystem: {{ _('System printing: set the same size as here in the printer driver.')|tojson }},
       previewOf: {{ _('Label preview')|tojson }}
     };
     Object.assign(LabelEngine.messages, {
@@ -138,7 +98,7 @@
       width: {{ _('Label width must be between 20 and 120 mm.')|tojson }},
       height: {{ _('Label height must be between 15 and 200 mm.')|tojson }},
       copies: {{ _('Copies must be between 1 and 100.')|tojson }},
-      noCode: {{ _('Enter a barcode or SKU to print.')|tojson }}
+      noCode: {{ _('This product has no barcode or SKU: add one in the catalog.')|tojson }}
     });
     const store = {
       get: (k, d) => { try { return localStorage.getItem("lp." + k) ?? d; } catch (_) { return d; } },
@@ -146,15 +106,20 @@
     };
 
     // ---- messages, shown next to what caused them ----
-    // kind: "error" | "ok" | null (hide). Errors are announced assertively.
+    // kind: "error" | "ok" | "info" | null (hide). Errors are announced assertively.
     function say(id, msg, kind) {
       const el = $(id);
-      if (!kind) { el.className = "hidden text-xs"; el.textContent = ""; return; }
+      if (!kind) { el.classList.add("hidden"); el.textContent = ""; return; }
+      el.classList.remove("hidden", "text-rose-400", "text-emerald-400", "text-slate-400");
       el.setAttribute("aria-live", kind === "error" ? "assertive" : "polite");
-      el.className = "text-xs " + (kind === "error" ? "text-rose-400" : kind === "ok" ? "text-emerald-400" : "text-slate-400");
+      el.classList.add(kind === "error" ? "text-rose-400" : kind === "ok" ? "text-emerald-400" : "text-slate-400");
       el.textContent = msg;
     }
     const status = (msg, isError) => say("lpStatus", msg, isError ? "error" : "ok");
+
+    // ---- label model: only what the catalog says, never typed by hand ----
+    let current = null; // label of the selected catalog item
+    let codeType = store.get("lpCodeType", "barcode") === "qr" ? "qr" : "barcode";
 
     // Disables a ui.button while its action runs, swapping in a progress label.
     async function busy(btn, label, fn) {
@@ -163,31 +128,36 @@
       btn.disabled = true; btn.setAttribute("aria-busy", "true");
       if (span) span.textContent = label;
       try { return await fn(); } finally {
-        btn.disabled = false; btn.removeAttribute("aria-busy");
+        btn.disabled = !current; btn.removeAttribute("aria-busy");
         if (span) span.textContent = prev;
       }
     }
 
     // ---- settings persisted per browser ----
-    const persisted = { lpWidth: "50", lpHeight: "30", lpDpi: "203", lpCodeType: "barcode", lpMode: "bridge", lpBridgeUrl: "http://127.0.0.1:9180" };
-    Object.keys(persisted).forEach((id) => {
-      $(id).value = store.get(id, persisted[id]);
+    ["lpCopies", "lpWidth", "lpHeight"].forEach((id) => {
+      $(id).value = store.get(id, $(id).value);
       $(id).addEventListener("change", () => store.set(id, $(id).value));
+      $(id).addEventListener("input", renderPreview);
     });
+    const bridgeUrl = store.get("lpBridgeUrl", "http://127.0.0.1:9180");
 
-    // ---- label model ----
-    const parsePrice = (raw) => {
-      const v = raw.trim().replace(/\s/g, "").replace(",", ".");
-      if (v === "") return null;
-      return /^\d*\.?\d+$/.test(v) ? Math.round(Number(v) * 100) : NaN;
-    };
-    const readLabel = () => ({
-      name: $("lpName").value, variant: $("lpVariant").value, size: $("lpSize").value,
-      code: ($("lpCode").value.trim() || $("lpSku").value.trim()), sku: $("lpSku").value, priceCents: parsePrice($("lpPrice").value)
-    });
+    // ---- barcode / QR switch ----
+    function showCodeType() {
+      document.querySelectorAll(".lp-code").forEach((b) => {
+        const on = b.dataset.lpCode === codeType;
+        b.classList.toggle("bg-emerald-500", on); b.classList.toggle("text-slate-950", on);
+        b.classList.toggle("bg-slate-800", !on); b.classList.toggle("text-slate-200", !on);
+        b.setAttribute("aria-pressed", String(on));
+      });
+    }
+    document.querySelectorAll(".lp-code").forEach((b) => b.addEventListener("click", () => {
+      codeType = b.dataset.lpCode; store.set("lpCodeType", codeType); showCodeType(); renderPreview();
+    }));
+    showCodeType();
+
     const readJob = () => ({
       widthMm: Number($("lpWidth").value), heightMm: Number($("lpHeight").value), copies: Number($("lpCopies").value),
-      dpi: Number($("lpDpi").value), codeType: $("lpCodeType").value
+      dpi: printerDpi(), codeType
     });
     function qrMatrix(text) {
       if (typeof qrcode !== "function") return null;
@@ -199,93 +169,138 @@
       return LabelEngine.labelSvg(label, job, job.codeType === "qr" ? qrMatrix(label.code) : null);
     }
 
-    // ---- preview (and printer code, when its panel is open) ----
+    // ---- preview ----
     function renderPreview() {
-      const label = readLabel(), job = readJob(), box = $("lpPreview");
+      const job = readJob(), box = $("lpPreview");
+      if (job.widthMm > 0 && job.heightMm > 0) $("lpPreviewBox").style.aspectRatio = job.widthMm + " / " + job.heightMm;
+      if ($("lpPrint").getAttribute("aria-busy") !== "true") $("lpPrint").disabled = !current;
+      if (!current) { box.innerHTML = ""; box.removeAttribute("aria-label"); $("lpPreviewMsg").textContent = M.pickItem; return; }
       try {
-        if (Number.isNaN(label.priceCents)) throw new Error(M.invalidPrice);
-        LabelEngine.validate(label, { ...job, copies: 1 });
-        box.innerHTML = svgFor(label, job);
-        box.setAttribute("aria-label", [M.previewOf, label.name, label.variant, label.size,
-          label.priceCents == null ? "" : LabelEngine.formatPrice(label.priceCents), label.code].filter(Boolean).join(", "));
-        if ($("lpZplBox").open) $("lpZpl").textContent = LabelEngine.buildZpl(label, { ...job, copies: Math.max(1, job.copies || 1) });
-        say("lpPreviewMsg", "", null);
+        LabelEngine.validate(current, { ...job, copies: 1 });
+        box.innerHTML = svgFor(current, job);
+        box.setAttribute("aria-label", [M.previewOf, current.name, current.variant, current.size,
+          current.priceCents == null ? "" : LabelEngine.formatPrice(current.priceCents), current.code].filter(Boolean).join(", "));
+        $("lpPreviewMsg").textContent = "";
       } catch (e) {
-        box.innerHTML = ""; box.removeAttribute("aria-label"); $("lpZpl").textContent = "";
-        say("lpPreviewMsg", e.message, "error");
+        box.innerHTML = ""; box.removeAttribute("aria-label");
+        $("lpPreviewMsg").textContent = e.message;
       }
     }
-    document.querySelectorAll("[data-lp-preview]").forEach((el) => el.addEventListener("input", renderPreview));
-    $("lpForm").addEventListener("submit", (e) => e.preventDefault());
-    $("lpZplBox").addEventListener("toggle", () => { if ($("lpZplBox").open) renderPreview(); });
 
-    // ---- product search (catalog API, same-origin session, products:read) ----
+    // ---- sellable items (catalog API, same-origin session, products:read) ----
     // /api/v1/products/sellable-items returns one entry per sellable unit: a size row (with its own
     // barcode/SKU) or a variant without sizes; a scanned barcode/SKU is an exact hit. Labels show the list price.
     let searchTimer = null, searchSeq = 0;
     const labelOf = (it) => ({
       name: it.display_name || it.name || "", variant: it.variant_name && it.variant_name !== it.name ? it.variant_name : "",
-      size: it.size_value || "", code: it.barcode || it.sku || "", sku: it.sku || "",
+      size: it.size_value || "", code: it.barcode || it.sku || "", sku: it.sku || "", barcode: it.barcode || "",
       priceCents: it.list_price == null ? null : Math.round(it.list_price * 100)
     });
-    function fill(l) {
-      $("lpName").value = l.name; $("lpVariant").value = l.variant; $("lpSize").value = l.size;
-      $("lpCode").value = l.code; $("lpSku").value = l.sku;
-      $("lpPrice").value = l.priceCents == null || Number.isNaN(l.priceCents) ? "" : (l.priceCents / 100).toFixed(2).replace(".", ",");
+    function select(l) {
+      current = l;
+      $("lpList").querySelectorAll("button").forEach((b) => {
+        const on = b._label === l;
+        b.setAttribute("aria-pressed", String(on));
+        b.classList.toggle("bg-white/10", on);
+      });
       renderPreview();
     }
-    // Resolves to the result labels, or null when the search failed or a newer one replaced it.
+    function row(l) {
+      const li = document.createElement("li"), b = document.createElement("button");
+      b.type = "button"; b._label = l; b.setAttribute("aria-pressed", "false");
+      b.className = "w-full flex items-center gap-4 text-left px-4 py-3 hover:bg-white/5 focus-visible:bg-white/5";
+      const text = document.createElement("span"); text.className = "flex flex-col min-w-0 flex-1";
+      const title = document.createElement("span"); title.className = "text-sm text-slate-100 truncate"; title.textContent = l.name;
+      const sub = document.createElement("span"); sub.className = "text-xs text-slate-400 truncate";
+      sub.textContent = [l.variant, l.size ? M.size.replace("{size}", l.size) : "", l.sku].filter(Boolean).join(" · ");
+      const code = document.createElement("span"); code.className = "shrink-0 text-xs font-mono text-slate-300";
+      code.textContent = l.barcode || M.fromSku;
+      text.append(title, sub); b.append(text, code);
+      b.addEventListener("click", () => select(l));
+      li.appendChild(b);
+      return li;
+    }
+    // Resolves to the listed labels, or null when the search failed or a newer one replaced it.
     async function search(term) {
-      const seq = ++searchSeq, list = $("lpResults");
-      if (term.length < 2) { list.innerHTML = ""; say("lpSearchMsg", "", null); return null; }
+      const seq = ++searchSeq, list = $("lpList");
       let labels;
       try {
-        const { ok, data, message } = await ZenUI.api.request("/api/v1/products/sellable-items?limit=30&q=" + encodeURIComponent(term));
+        const { ok, data, message } = await ZenUI.api.request("/api/v1/products/sellable-items?limit=100&q=" + encodeURIComponent(term));
         if (!ok) throw new Error(message || "");
         labels = (data.items || []).map(labelOf);
       } catch (e) {
-        if (seq === searchSeq) { list.innerHTML = ""; say("lpSearchMsg", (M.searchFailed + " " + (e.message || "")).trim(), "error"); }
+        if (seq === searchSeq) { list.replaceChildren(); say("lpSearchMsg", (M.searchFailed + " " + (e.message || "")).trim(), "error"); }
         return null;
       }
       if (seq !== searchSeq) return null;
-      list.innerHTML = "";
-      if (!labels.length) { say("lpSearchMsg", M.noResults, "info"); return labels; }
-      say("lpSearchMsg", "", null);
-      labels.forEach((l) => {
-        const li = document.createElement("li"), b = document.createElement("button");
-        b.type = "button"; b.className = "w-full text-left py-2 px-2 rounded-md text-slate-200 hover:bg-white/5 focus-visible:bg-white/5";
-        b.textContent = [l.name, l.variant, l.size, l.code || "—"].filter(Boolean).join(" · ");
-        b.addEventListener("click", () => fill(l));
-        li.appendChild(b); list.appendChild(li);
-      });
+      list.replaceChildren(...labels.map(row));
+      say("lpSearchMsg", labels.length ? "" : M.noResults, labels.length ? null : "info");
+      if (current) {
+        const same = labels.find((l) => l.code === current.code && l.sku === current.sku);
+        if (same) select(same);
+      }
       return labels;
     }
+    $("lpSearch").setAttribute("autocomplete", "off");
     $("lpSearch").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => search($("lpSearch").value.trim()), 250); });
-    // Barcode scanners type the code and press Enter: pick the exact match (or the only result) and go to Print.
+    // Barcode scanners type the code and press Enter: select the exact match (or the only result) and go to Print.
     $("lpSearch").addEventListener("keydown", async (e) => {
       if (e.key !== "Enter") return;
       e.preventDefault(); clearTimeout(searchTimer);
       const term = $("lpSearch").value.trim(), labels = await search(term);
       if (!labels || !labels.length) return;
-      const t = term.toLowerCase(), exact = labels.filter((l) => [l.code, l.sku].some((c) => c && c.toLowerCase() === t));
+      const t = term.toLowerCase(), exact = labels.filter((l) => [l.barcode, l.sku].some((c) => c && c.toLowerCase() === t));
       const pick = exact.length === 1 ? exact[0] : labels.length === 1 ? labels[0] : null;
-      if (pick) { fill(pick); $("lpPrint").focus(); }
+      if (pick) { select(pick); $("lpPrint").focus(); }
+    });
+
+    // ---- printers: one list, as in LSMS (bridge printers, then this browser's options) ----
+    // Values: "bridge:<id>", "usb", "system". The last choice is restored on the next visit.
+    const hasUsb = !!navigator.usb;
+    let device = null, bridgePrinters = [], bridgeReady = false;
+    const savedBridge = () => { try { return JSON.parse(store.get("bridgePrinter", "null")); } catch (_) { return null; } };
+    function selectedPrinter() {
+      const v = $("lpPrinter").value || "";
+      if (v.startsWith("bridge:")) {
+        const id = v.slice(7), saved = savedBridge();
+        const info = bridgePrinters.find((p) => p.id === id) || (saved && saved.id === id ? saved : { id, name: id, dpi: 203 });
+        return { kind: "bridge", id, info };
+      }
+      return { kind: v };
+    }
+    function printerDpi() {
+      const p = selectedPrinter();
+      return p.kind === "bridge" ? Number(p.info.dpi) || 203 : 203;
+    }
+    function renderPrinters() {
+      const sel = $("lpPrinter"), wanted = sel.value || store.get("printer", "");
+      sel.replaceChildren();
+      const group = (label) => { const g = document.createElement("optgroup"); g.label = label; sel.appendChild(g); return g; };
+      const bridge = group(M.groupBridge), saved = savedBridge();
+      const known = bridgeReady ? bridgePrinters : (saved ? [saved] : []);
+      known.forEach((p) => bridge.appendChild(new Option(`${p.name} · ${p.dpi} dpi`, "bridge:" + p.id)));
+      if (!known.length) { const o = new Option(bridgeReady ? M.bridgeNoPrinters : M.bridgeConnectFirst, ""); o.disabled = true; bridge.appendChild(o); }
+      const local = group(M.groupBrowser);
+      if (hasUsb) local.appendChild(new Option(device ? `${device.productName || "USB"} (WebUSB)` : M.usbPrinter, "usb"));
+      local.appendChild(new Option(M.systemPrinter, "system"));
+      const values = Array.from(sel.options).filter((o) => !o.disabled).map((o) => o.value);
+      if (values.includes(wanted)) sel.value = wanted;
+      else { const o = new Option(M.choosePrinter, "", true, true); o.disabled = true; sel.prepend(o); sel.value = ""; }
+      showHint();
+    }
+    function showHint() {
+      const p = selectedPrinter();
+      $("lpHint").textContent = p.kind === "bridge" ? M.hintBridge.replace("{name}", p.info.name).replace("{dpi}", p.info.dpi)
+        : p.kind === "usb" ? (hasUsb ? M.hintUsb : M.noUsb) : p.kind === "system" ? M.hintSystem : "";
+    }
+    $("lpPrinter").addEventListener("change", () => {
+      const p = selectedPrinter();
+      store.set("printer", $("lpPrinter").value);
+      if (p.kind === "bridge") store.set("bridgePrinter", JSON.stringify({ id: p.info.id, name: p.info.name, dpi: p.info.dpi }));
+      say("lpStatus", "", null); showHint(); renderPreview();
     });
 
     // ---- USB (WebUSB, raw ZPL to the printer's bulk OUT endpoint) ----
-    const hasUsb = !!navigator.usb;
-    let device = null;
-    function showDevice() { $("lpUsbName").textContent = device ? (device.productName || "USB") + (device.manufacturerName ? " · " + device.manufacturerName : "") : M.noPrinter; }
-    function syncMode() {
-      const mode = $("lpMode").value, usb = mode === "usb", zpl = mode !== "system";
-      $("lpUsbRow").classList.toggle("hidden", !usb);
-      $("lpBridgeRow").classList.toggle("hidden", mode !== "bridge");
-      $("lpUsbUnsupported").classList.toggle("hidden", !(usb && !hasUsb));
-      $("lpZplBox").classList.toggle("hidden", !zpl);
-      if (!zpl) $("lpZplBox").open = false;
-    }
-    $("lpMode").addEventListener("change", syncMode); syncMode();
-
     async function restoreDevice() {
       if (!hasUsb) return;
       try {
@@ -293,20 +308,17 @@
         if (!saved) return;
         const list = await navigator.usb.getDevices();
         device = list.find((d) => d.vendorId === saved.v && d.productId === saved.p) || null;
-        showDevice();
       } catch (_) {}
     }
-    $("lpPair").addEventListener("click", async () => {
-      if (!hasUsb) { status(M.noUsb, true); return; }
-      try {
-        device = await navigator.usb.requestDevice({ filters: [] });
-        store.set("usb", JSON.stringify({ v: device.vendorId, p: device.productId }));
-        showDevice();
-      } catch (e) { if (e.name !== "NotFoundError") status(e.message, true); }
-    });
+    // Asks for the device when none is paired yet: must start inside the click (user activation).
+    function pairUsb() {
+      if (!hasUsb) return Promise.reject(new Error(M.noUsb));
+      if (device) return Promise.resolve(device);
+      return navigator.usb.requestDevice({ filters: [] }).then((d) => {
+        device = d; store.set("usb", JSON.stringify({ v: d.vendorId, p: d.productId })); renderPrinters(); return d;
+      });
+    }
     async function sendUsb(text) {
-      if (!hasUsb) throw new Error(M.noUsb);
-      if (!device) throw new Error(M.choosePrinter);
       if (!device.opened) await device.open();
       if (!device.configuration) await device.selectConfiguration(1);
       let target = null;
@@ -329,25 +341,11 @@
     // ---- network and USB printers through the local print bridge ----
     // The backoffice CSP forbids calling http://127.0.0.1 directly, so the bridge page is opened in a
     // popup (a navigation, not a fetch) and the two windows talk with postMessage, both sides
-    // checking the other's origin. The popup then calls its own local API, which talks TCP/9100 or hands the job to the OS print queue (USB).
+    // checking the other's origin. The popup then calls its own local API, which talks TCP/9100 or
+    // hands the job to the OS print queue (USB).
     const BRIDGE_NS = "zs-print-bridge", BRIDGE_WIN = "zsPrintBridge";
-    let bridgeWin = null, bridgeOrigin = null, bridgeReady = false, bridgePrinters = [];
+    let bridgeWin = null, bridgeOrigin = null;
     const bridgeWaiters = [], bridgePending = new Map();
-    function bridgeState(text, ok) { $("lpBridgeState").textContent = text; $("lpBridgeState").className = "text-xs " + (ok ? "text-emerald-400" : "text-slate-400"); }
-    function renderBridgePrinters() {
-      const sel = $("lpBridgePrinter"), saved = store.get("bridgePrinter", "");
-      sel.innerHTML = "";
-      if (!bridgeReady || !bridgePrinters.length) {
-        const o = new Option(bridgeReady ? M.bridgeNoPrinters : M.bridgeConnectFirst, "", true, true); o.disabled = true; sel.add(o); return;
-      }
-      bridgePrinters.forEach((p) => sel.add(new Option(p.name + " · " + p.dpi + " dpi", p.id, false, p.id === saved)));
-      syncBridgeDpi();
-    }
-    function syncBridgeDpi() {
-      const p = bridgePrinters.find((x) => x.id === $("lpBridgePrinter").value);
-      if (p && $("lpDpi").querySelector(`option[value="${p.dpi}"]`)) { $("lpDpi").value = String(p.dpi); renderPreview(); }
-    }
-    $("lpBridgePrinter").addEventListener("change", () => { store.set("bridgePrinter", $("lpBridgePrinter").value); syncBridgeDpi(); });
     window.addEventListener("message", (e) => {
       const m = e.data;
       if (!m || m.ns !== BRIDGE_NS || !bridgeOrigin || e.origin !== bridgeOrigin || e.source !== bridgeWin) return;
@@ -356,8 +354,7 @@
         // and pushes later printer-list changes to it.
         if (!bridgeReady) { try { bridgeWin.postMessage({ ns: BRIDGE_NS, type: "hello" }, bridgeOrigin); } catch (_) {} }
         bridgeReady = true; bridgePrinters = Array.isArray(m.printers) ? m.printers : [];
-        bridgeState(M.bridgeOn + (m.version ? " · v" + m.version : ""), true);
-        renderBridgePrinters();
+        renderPrinters();
         bridgeWaiters.splice(0).forEach((fn) => fn());
       } else if (m.type === "result" && bridgePending.has(m.id)) {
         bridgePending.get(m.id)(m);
@@ -366,9 +363,8 @@
     // Must run inside a click handler, or the browser blocks the popup.
     function openBridge() {
       let url;
-      try { url = new URL($("lpBridgeUrl").value.trim()); } catch (_) { throw new Error(M.bridgeBadUrl); }
+      try { url = new URL(bridgeUrl); } catch (_) { throw new Error(M.bridgeBadUrl); }
       if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error(M.bridgeBadUrl);
-      if (bridgeOrigin !== url.origin) { bridgeReady = false; bridgeWin = null; }
       bridgeOrigin = url.origin;
       if (!bridgeWin || bridgeWin.closed) {
         bridgeReady = false;
@@ -389,10 +385,8 @@
         bridgeWaiters.push(done);
       });
     }
-    async function sendBridge(zpl) {
-      if (!bridgeReady || !bridgeWin || bridgeWin.closed) { openBridge(); await waitBridge(10000); }
-      const printer = $("lpBridgePrinter").value;
-      if (!printer) throw new Error(M.chooseNetPrinter);
+    async function sendBridge(printer, zpl) {
+      await waitBridge(10000);
       const id = Date.now().toString(36) + Math.random().toString(36).slice(2);
       await new Promise((resolve, reject) => {
         const t = setTimeout(() => { bridgePending.delete(id); reject(new Error(M.bridgeTimeout)); }, 20000);
@@ -400,11 +394,16 @@
         bridgeWin.postMessage({ ns: BRIDGE_NS, type: "print", id, printer, zpl }, bridgeOrigin);
       });
     }
-    $("lpBridgeOpen").addEventListener("click", () => busy($("lpBridgeOpen"), M.connecting, async () => {
-      try { openBridge(); await waitBridge(10000); } catch (e) { bridgeState(M.bridgeOff, false); status(e.message, true); }
-    }));
+    $("lpRefresh").addEventListener("click", async () => {
+      const btn = $("lpRefresh");
+      if (btn.disabled) return;
+      btn.disabled = true; btn.querySelector("i").classList.add("animate-spin");
+      try { openBridge(); say("lpStatus", M.connecting, "info"); await waitBridge(10000); status(M.bridgeOn, false); }
+      catch (e) { status(e.message, true); }
+      finally { btn.disabled = false; btn.querySelector("i").classList.remove("animate-spin"); }
+    });
     window.addEventListener("focus", () => {
-      if (bridgeWin && bridgeWin.closed && bridgeReady) { bridgeReady = false; bridgeState(M.bridgeOff, false); renderBridgePrinters(); }
+      if (bridgeWin && bridgeWin.closed && bridgeReady) { bridgeReady = false; renderPrinters(); }
     });
 
     // ---- system printer: labels rendered in-page, sized via @page, then window.print() ----
@@ -419,28 +418,45 @@
       window.print();
     }
 
-    // ---- actions ----
+    // ---- print ----
     // The button stays disabled until the job settles, so a double click cannot print twice.
-    // openBridge() still runs synchronously inside the click, before the first await, so pop-ups are allowed.
+    // The bridge popup and the WebUSB chooser open synchronously inside the click, before the first await.
     $("lpPrint").addEventListener("click", (e) => {
-      const viaKeyboard = e.detail === 0;
+      const viaKeyboard = e.detail === 0, printer = selectedPrinter(), job = readJob(), label = current;
+      let ready = Promise.resolve();
+      try {
+        if (!label) throw new Error(M.pickItem);
+        if (!printer.kind) throw new Error(M.choosePrinter);
+        LabelEngine.validate(label, job);
+        if (printer.kind === "bridge") openBridge();
+        else if (printer.kind === "usb") ready = pairUsb();
+      } catch (err) { status(err.message, true); return; }
       busy($("lpPrint"), M.sending, async () => {
-        const label = readLabel(), job = readJob();
         try {
-          if (Number.isNaN(label.priceCents)) throw new Error(M.invalidPrice);
-          LabelEngine.validate(label, job);
-          const mode = $("lpMode").value;
+          await ready;
           say("lpStatus", M.sending, "info");
-          if (mode === "bridge") await sendBridge(LabelEngine.buildZpl(label, job));
-          else if (mode === "usb") await sendUsb(LabelEngine.buildZpl(label, job));
+          if (printer.kind === "bridge") await sendBridge(printer.id, LabelEngine.buildZpl(label, job));
+          else if (printer.kind === "usb") await sendUsb(LabelEngine.buildZpl(label, job));
           else { say("lpStatus", "", null); printSystem(label, job); return; }
           status(M.sent, false);
           // Scanner loop: scan, Enter, Enter. Back to the search box, ready for the next code.
           if (viaKeyboard) { $("lpSearch").focus(); $("lpSearch").select(); }
-        } catch (err) { status(err.message || M.printFailed, true); }
+        } catch (err) {
+          if (err && err.name === "NotFoundError") { say("lpStatus", "", null); return; } // USB chooser cancelled
+          status(err.message || M.printFailed, true);
+        }
       });
     });
 
-    restoreDevice(); renderBridgePrinters(); renderPreview();
+    // ---- start ----
+    restoreDevice().finally(() => {
+      renderPrinters();
+      if ($("lpPrinter").value) {
+        const opt = $("lpPrinter").selectedOptions[0];
+        say("lpStatus", M.restored.replace("{name}", opt ? opt.text : ""), "info");
+      }
+    });
+    renderPreview();
+    search("");
   })();
 </script>
