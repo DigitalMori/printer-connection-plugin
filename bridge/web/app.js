@@ -6,10 +6,20 @@ let allowed = [], printers = [], version = "", queues = null;
 const isSystem = (p) => p.type === "system";
 const target = (p) => isSystem(p) ? `USB · ${p.queue}` : `${p.host}:${p.port}`;
 
+const token = (() => {
+  const m = /^#token=([0-9a-f]+)$/i.exec(location.hash);
+  if (m) {
+    try { sessionStorage.setItem("pb.token", m[1]); } catch (_) {}
+    history.replaceState(null, "", location.pathname);
+    return m[1];
+  }
+  try { return sessionStorage.getItem("pb.token") || ""; } catch (_) { return ""; }
+})();
+
 async function api(path, opts = {}) {
   const res = await fetch(path, {
     method: opts.method || "GET",
-    headers: { "X-Print-Bridge": "1", "Content-Type": "application/json" },
+    headers: { "X-Print-Bridge": "1", "X-Print-Bridge-Token": token, "Content-Type": "application/json" },
     body: opts.body ? JSON.stringify(opts.body) : undefined
   });
   const data = await res.json().catch(() => ({}));

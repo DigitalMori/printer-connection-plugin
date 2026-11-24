@@ -79,4 +79,32 @@ func TestNetworkTransportNormalize(t *testing.T) {
 	if err := (networkTransport{}).Normalize(&Printer{Host: "8.8.8.8"}); err == nil {
 		t.Fatal("public addresses must be rejected")
 	}
+	if err := (networkTransport{}).Normalize(&Printer{Host: "169.254.169.254"}); err == nil {
+		t.Fatal("link-local / cloud metadata addresses must be rejected")
+	}
+	for _, badPort := range []int{22, 80, 443, 6379, 9200} {
+		if err := (networkTransport{}).Normalize(&Printer{Host: "192.168.1.50", Port: badPort}); err == nil {
+			t.Fatalf("non-printer port %d must be rejected", badPort)
+		}
+	}
+	if err := (networkTransport{}).Normalize(&Printer{Host: "192.168.1.50", Port: 9101}); err != nil {
+		t.Fatalf("valid raw printer port 9101 rejected: %v", err)
+	}
+}
+
+func TestIsValidZPL(t *testing.T) {
+	if !isValidZPL("^XA\n^FO10,10^FDTest^FS\n^XZ\n") {
+		t.Fatal("valid ZPL rejected")
+	}
+	for _, bad := range []string{
+		"",
+		"GET / HTTP/1.1\r\nHost: internal\r\n\r\n^XA^XZ",
+		"^XA^FDTest^FS^XZ\nFLUSHALL\r\n",
+		"^XA^FD\x00bad^FS^XZ",
+		"^XA^FD\x1b[31m^FS^XZ",
+	} {
+		if isValidZPL(bad) {
+			t.Fatalf("invalid/smuggled payload accepted: %q", bad)
+		}
+	}
 }

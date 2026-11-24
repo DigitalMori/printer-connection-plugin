@@ -11,6 +11,7 @@ package main
 
 import (
 	"crypto/rand"
+	"crypto/subtle"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
@@ -34,7 +35,10 @@ var version = "dev"
 //go:embed web
 var webFS embed.FS
 
-const maxJobBytes = 512 * 1024
+const (
+	maxJobBytes       = 512 * 1024
+	maxConcurrentJobs = 4
+)
 
 type Printer struct {
 	ID    string `json:"id"`
@@ -55,7 +59,7 @@ type Config struct {
 func defaultConfig() Config {
 	return Config{
 		Listen:         "127.0.0.1:9180",
-		AllowedOrigins: []string{"https://www.gpmotoshop.com", "https://gpmotoshop.com"},
+		AllowedOrigins: []string{},
 		Printers:       []Printer{},
 	}
 }
@@ -64,12 +68,14 @@ type server struct {
 	mu         sync.Mutex
 	cfg        Config
 	path       string
+	token      string          // per-instance secret required by /api/... (0600 file in config dir)
 	selfHosts  map[string]bool // accepted Host headers (anti DNS rebinding)
 	transports Transports
+	jobSem     chan struct{} // bounds concurrent print/check operations
 }
 
 // newHTTPServer loads the configuration and builds the bridge's HTTP server (not listening yet).
-func newHTTPServer(cfgPath string) (*http.Server, error) {
+func newHTTPServer(cfgPath, token string) (*http.Server, error) {
 	cfg, err := loadConfig(cfgPath)
 	if err != nil {
 		return nil, fmt.Errorf("config %s: %w", cfgPath, err)
@@ -82,13 +88,18 @@ func newHTTPServer(cfgPath string) (*http.Server, error) {
 		return nil, fmt.Errorf("listen %q: only loopback addresses are allowed (127.0.0.1, ::1, localhost)", cfg.Listen)
 	}
 
-	s := &server{cfg: cfg, path: cfgPath, transports: defaultTransports(), selfHosts: map[string]bool{
-		"127.0.0.1:" + port: true, "localhost:" + port: true, "[::1]:" + port: true,
-	}}
+	s := &server{
+		cfg: cfg, path: cfgPath, token: token, transports: defaultTransports(),
+		jobSem: make(chan struct{}, maxConcurrentJobs),
+		selfHosts: map[string]bool{
+			"127.0.0.1:" + port: true, "localhost:" + port: true, "[::1]:" + port: true,
+		},
+	}
 
 	mux := http.NewServeMux()
 	static, _ := fs.Sub(webFS, "web")
 	mux.Handle("GET /", http.FileServer(http.FS(static)))
+	mux.HandleFunc("GET /api/health", s.api(s.handleHealth))
 	mux.HandleFunc("GET /api/config", s.api(s.handleConfig))
 	mux.HandleFunc("POST /api/printers", s.api(s.handleSavePrinter))
 	mux.HandleFunc("DELETE /api/printers/{id}", s.api(s.handleDeletePrinter))
@@ -127,8 +138,9 @@ func (s *server) guard(next http.Handler) http.Handler {
 	})
 }
 
-// api accepts only same-origin calls from the bridge page: the custom header forces a CORS
-// preflight for any other origin, and the bridge never answers preflights.
+// api accepts only authenticated same-origin calls from the bridge page: the custom headers force
+// a CORS preflight for any other origin (never answered), and the per-instance token prevents other
+// local processes or users on the same machine from modifying the bridge configuration.
 func (s *server) api(fn func(http.ResponseWriter, *http.Request) (any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Print-Bridge") != "1" {
@@ -142,6 +154,10 @@ func (s *server) api(fn func(http.ResponseWriter, *http.Request) (any, error)) h
 				return
 			}
 		}
+		if !s.validToken(r.Header.Get("X-Print-Bridge-Token")) {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "sessione del bridge non valida: riapri le impostazioni dall'icona del bridge"})
+			return
+		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxJobBytes+4096)
 		out, err := fn(w, r)
 		if err != nil {
@@ -150,6 +166,17 @@ func (s *server) api(fn func(http.ResponseWriter, *http.Request) (any, error)) h
 		}
 		writeJSON(w, http.StatusOK, out)
 	}
+}
+
+func (s *server) validToken(got string) bool {
+	if s.token == "" || len(got) != len(s.token) {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(got), []byte(s.token)) == 1
+}
+
+func (s *server) handleHealth(_ http.ResponseWriter, _ *http.Request) (any, error) {
+	return map[string]any{"ok": true, "version": version}, nil
 }
 
 func (s *server) handleConfig(_ http.ResponseWriter, _ *http.Request) (any, error) {
@@ -237,7 +264,21 @@ type jobRequest struct {
 	ZPL     string `json:"zpl"`
 }
 
+func (s *server) acquireJobSlot() (func(), error) {
+	select {
+	case s.jobSem <- struct{}{}:
+		return func() { <-s.jobSem }, nil
+	default:
+		return nil, errors.New("troppi lavori di stampa contemporanei: riprova tra poco")
+	}
+}
+
 func (s *server) handleTest(_ http.ResponseWriter, r *http.Request) (any, error) {
+	release, err := s.acquireJobSlot()
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	var req jobRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		return nil, errors.New("richiesta non valida")
@@ -253,6 +294,11 @@ func (s *server) handleTest(_ http.ResponseWriter, r *http.Request) (any, error)
 }
 
 func (s *server) handlePrint(_ http.ResponseWriter, r *http.Request) (any, error) {
+	release, err := s.acquireJobSlot()
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	var req jobRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		return nil, errors.New("richiesta non valida")
@@ -260,7 +306,7 @@ func (s *server) handlePrint(_ http.ResponseWriter, r *http.Request) (any, error
 	if req.ZPL == "" || len(req.ZPL) > maxJobBytes {
 		return nil, errors.New("lavoro di stampa vuoto o troppo grande")
 	}
-	if !strings.Contains(req.ZPL, "^XA") || !strings.Contains(req.ZPL, "^XZ") {
+	if !isValidZPL(req.ZPL) {
 		return nil, errors.New("il lavoro non è ZPL/BPL-Z valido")
 	}
 	p, t, err := s.printer(req.Printer)
@@ -310,6 +356,25 @@ func isLoopbackHost(h string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// isValidZPL requires the payload (trimmed) to be framed by ^XA..^XZ and contain only printable
+// ASCII plus standard whitespace, preventing raw-TCP protocol smuggling.
+func isValidZPL(zpl string) bool {
+	trimmed := strings.TrimSpace(zpl)
+	if !strings.HasPrefix(trimmed, "^XA") || !strings.HasSuffix(trimmed, "^XZ") {
+		return false
+	}
+	for i := 0; i < len(trimmed); i++ {
+		b := trimmed[i]
+		if b == '\n' || b == '\r' || b == '\t' {
+			continue
+		}
+		if b < 0x20 || b > 0x7E {
+			return false
+		}
+	}
+	return true
+}
+
 func loadConfig(path string) (Config, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -355,6 +420,42 @@ func newID() string {
 	b := make([]byte, 6)
 	_, _ = io.ReadFull(rand.Reader, b)
 	return hex.EncodeToString(b)
+}
+
+func newToken() (string, error) {
+	b := make([]byte, 32)
+	if _, err := io.ReadFull(rand.Reader, b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+func tokenPath(cfgPath string) string {
+	return filepath.Join(filepath.Dir(cfgPath), "bridge.token")
+}
+
+func readToken(cfgPath string) string {
+	data, err := os.ReadFile(tokenPath(cfgPath))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
+}
+
+func writeToken(cfgPath, token string) error {
+	path := tokenPath(cfgPath)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(token+"\n"), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+func removeToken(cfgPath string) {
+	_ = os.Remove(tokenPath(cfgPath))
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

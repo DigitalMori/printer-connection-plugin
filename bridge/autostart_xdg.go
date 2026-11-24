@@ -36,24 +36,51 @@ func xdgAutostartPath() (string, error) {
 	return filepath.Join(dir, "autostart", "zenshop-printbridge.desktop"), nil
 }
 
-// desktopQuote quotes an argument for a Desktop Entry Exec line (\ " ` $ escaped).
-func desktopQuote(arg string) string {
-	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "`", "\\`", `$`, `\$`).Replace(arg) + `"`
+// desktopQuote quotes an argument for a Desktop Entry Exec line (\ " ` $ escaped, % doubled),
+// rejecting control characters that could inject extra lines/keys into the .desktop file.
+func desktopQuote(arg string) (string, error) {
+	if strings.ContainsAny(arg, "\r\n\x00") {
+		return "", errors.New("percorso di avvio non valido (caratteri di controllo)")
+	}
+	escaped := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "`", "\\`", `$`, `\$`, `%`, `%%`).Replace(arg)
+	return `"` + escaped + `"`, nil
+}
+
+func isValidFlatpakID(id string) bool {
+	if len(id) < 3 || len(id) > 255 || !strings.Contains(id, ".") ||
+		strings.HasPrefix(id, ".") || strings.HasSuffix(id, ".") || strings.HasPrefix(id, "-") {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'
+		if !ok {
+			return false
+		}
+	}
+	return true
 }
 
 // launchCommand is the Exec line that starts this copy of the bridge at login.
 func launchCommand() (string, error) {
 	if id := os.Getenv("FLATPAK_ID"); id != "" {
-		return "flatpak run " + desktopQuote(id), nil
+		if !isValidFlatpakID(id) {
+			return "", errors.New("FLATPAK_ID non valido")
+		}
+		q, err := desktopQuote(id)
+		if err != nil {
+			return "", err
+		}
+		return "flatpak run " + q, nil
 	}
 	if appImage := os.Getenv("APPIMAGE"); appImage != "" {
-		return desktopQuote(appImage), nil
+		return desktopQuote(appImage)
 	}
 	exe, err := executablePath()
 	if err != nil {
 		return "", err
 	}
-	return desktopQuote(exe), nil
+	return desktopQuote(exe)
 }
 
 func (xdgAutostart) Enabled() bool {
@@ -81,7 +108,7 @@ func (xdgAutostart) SetEnabled(on bool) error {
 		return err
 	}
 	icon := "zenshop-printbridge"
-	if id := os.Getenv("FLATPAK_ID"); id != "" {
+	if id := os.Getenv("FLATPAK_ID"); isValidFlatpakID(id) {
 		icon = id // the Flatpak exports its icon under the app id
 	}
 	entry := "[Desktop Entry]\nType=Application\nName=ZenShop Print Bridge\n" +

@@ -5,62 +5,232 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
 	"os"
-	"os/exec"
 	"strings"
 	"time"
 )
 
-// cupsSpooler uses the CUPS command-line tools, present on macOS and on Linux desktops.
-type cupsSpooler struct{}
+// IPP/1.1 constants (RFC 8010 / RFC 8011 + CUPS extensions).
+const (
+	ippOpPrintJob        uint16 = 0x0002
+	ippOpCUPSGetPrinters uint16 = 0x4002
+
+	ippStatusMaxOK    uint16 = 0x00FF
+	ippStatusNotFound uint16 = 0x0406 // returned by CUPS-Get-Printers when no printers exist
+
+	ippTagOperation byte = 0x01
+	ippTagEnd       byte = 0x03
+	ippTagPrinter   byte = 0x04
+
+	ippTagName     byte = 0x42
+	ippTagKeyword  byte = 0x44
+	ippTagURI      byte = 0x45
+	ippTagCharset  byte = 0x47
+	ippTagLanguage byte = 0x48
+	ippTagMimeType byte = 0x49
+)
+
+// cupsSpooler talks IPP/1.1 directly to the local CUPS daemon over its Unix domain socket
+// (or loopback TCP 127.0.0.1:631). This works natively on Linux, macOS and inside a Flatpak
+// sandbox with --socket=cups, without spawning external commands or breaking out of the sandbox.
+type cupsSpooler struct {
+	endpoint string // optional override for tests: "/path/to.sock" or "127.0.0.1:port"
+}
 
 func newSpooler() spooler { return cupsSpooler{} }
 
-// cupsCommand runs a CUPS tool. Inside a Flatpak sandbox the tools are not in the runtime, so they
-// run on the host through flatpak-spawn (the manifest grants org.freedesktop.Flatpak).
-func cupsCommand(ctx context.Context, name string, args ...string) *exec.Cmd {
-	if os.Getenv("FLATPAK_ID") != "" {
-		return exec.CommandContext(ctx, "flatpak-spawn", append([]string{"--host", name}, args...)...)
+func (c cupsSpooler) resolveEndpoint() (network, address string) {
+	if c.endpoint != "" {
+		if strings.HasPrefix(c.endpoint, "/") {
+			return "unix", c.endpoint
+		}
+		return "tcp", c.endpoint
 	}
-	return exec.CommandContext(ctx, name, args...)
+	if env := strings.TrimSpace(os.Getenv("CUPS_SERVER")); env != "" {
+		if strings.HasPrefix(env, "/") {
+			return "unix", env
+		}
+		if host, port, err := net.SplitHostPort(env); err == nil && isLoopbackHost(host) {
+			return "tcp", net.JoinHostPort(host, port)
+		}
+	}
+	for _, sock := range []string{"/run/cups/cups.sock", "/var/run/cups/cups.sock", "/private/var/run/cupsd"} {
+		if fi, err := os.Stat(sock); err == nil && fi.Mode()&os.ModeSocket != 0 {
+			return "unix", sock
+		}
+	}
+	return "tcp", "127.0.0.1:631"
 }
 
-func (cupsSpooler) queues() ([]string, error) {
+func (c cupsSpooler) doIPP(ctx context.Context, path string, payload []byte) (ippResponse, error) {
+	network, address := c.resolveEndpoint()
+	tr := &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, network, address)
+		},
+	}
+	defer tr.CloseIdleConnections()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://localhost"+path, bytes.NewReader(payload))
+	if err != nil {
+		return ippResponse{}, err
+	}
+	req.Header.Set("Content-Type", "application/ipp")
+
+	resp, err := (&http.Client{Transport: tr}).Do(req)
+	if err != nil {
+		return ippResponse{}, fmt.Errorf("CUPS non raggiungibile (%s): %w", address, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return ippResponse{}, fmt.Errorf("CUPS ha risposto HTTP %d", resp.StatusCode)
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return ippResponse{}, err
+	}
+	return parseIPPResponse(raw)
+}
+
+func (c cupsSpooler) queues() ([]string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	out, err := cupsCommand(ctx, "lpstat", "-e").Output()
-	if errors.Is(err, exec.ErrNotFound) {
-		return nil, errors.New("CUPS non è installato (comando lpstat assente)")
-	}
-	var exitErr *exec.ExitError
-	if err != nil && !(errors.As(err, &exitErr) && len(out) == 0) {
+
+	var buf bytes.Buffer
+	writeIPPHeader(&buf, ippOpCUPSGetPrinters, 1)
+	buf.WriteByte(ippTagOperation)
+	writeIPPAttr(&buf, ippTagCharset, "attributes-charset", "utf-8")
+	writeIPPAttr(&buf, ippTagLanguage, "attributes-natural-language", "en")
+	writeIPPAttr(&buf, ippTagKeyword, "requested-attributes", "printer-name")
+	buf.WriteByte(ippTagEnd)
+
+	res, err := c.doIPP(ctx, "/", buf.Bytes())
+	if err != nil {
 		return nil, err
 	}
-	// lpstat exits non-zero when no printer is installed (or CUPS is stopped): an empty list.
-	qs := []string{}
-	for _, line := range strings.Split(string(out), "\n") {
-		if q := strings.TrimSpace(line); q != "" {
-			qs = append(qs, q)
-		}
+	if res.status == ippStatusNotFound {
+		return []string{}, nil
 	}
-	return qs, nil
+	if res.status > ippStatusMaxOK {
+		return nil, res.err()
+	}
+	if res.printers == nil {
+		return []string{}, nil
+	}
+	return res.printers, nil
 }
 
-func (cupsSpooler) write(queue, job string, data []byte) error {
+func (c cupsSpooler) write(queue, job string, data []byte) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	// -o raw: CUPS hands the ZPL to the printer as-is, without running a driver filter.
-	cmd := cupsCommand(ctx, "lp", "-d", queue, "-t", job, "-o", "raw")
-	cmd.Stdin = bytes.NewReader(data)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			return fmt.Errorf("%v: %s", err, msg)
-		}
+
+	user := strings.TrimSpace(os.Getenv("USER"))
+	if user == "" {
+		user = "printbridge"
+	}
+	escaped := url.PathEscape(queue)
+
+	var buf bytes.Buffer
+	writeIPPHeader(&buf, ippOpPrintJob, 1)
+	buf.WriteByte(ippTagOperation)
+	writeIPPAttr(&buf, ippTagCharset, "attributes-charset", "utf-8")
+	writeIPPAttr(&buf, ippTagLanguage, "attributes-natural-language", "en")
+	writeIPPAttr(&buf, ippTagURI, "printer-uri", "ipp://localhost/printers/"+escaped)
+	writeIPPAttr(&buf, ippTagName, "requesting-user-name", user)
+	writeIPPAttr(&buf, ippTagName, "job-name", job)
+	// application/vnd.cups-raw: CUPS hands the ZPL to the printer as-is, without running a driver filter.
+	writeIPPAttr(&buf, ippTagMimeType, "document-format", "application/vnd.cups-raw")
+	buf.WriteByte(ippTagEnd)
+	buf.Write(data)
+
+	res, err := c.doIPP(ctx, "/printers/"+escaped, buf.Bytes())
+	if err != nil {
 		return err
 	}
+	if res.status > ippStatusMaxOK {
+		return res.err()
+	}
 	return nil
+}
+
+func writeIPPHeader(w *bytes.Buffer, op uint16, reqID uint32) {
+	w.Write([]byte{0x01, 0x01}) // IPP/1.1
+	_ = binary.Write(w, binary.BigEndian, op)
+	_ = binary.Write(w, binary.BigEndian, reqID)
+}
+
+func writeIPPAttr(w *bytes.Buffer, tag byte, name, value string) {
+	w.WriteByte(tag)
+	_ = binary.Write(w, binary.BigEndian, uint16(len(name)))
+	w.WriteString(name)
+	_ = binary.Write(w, binary.BigEndian, uint16(len(value)))
+	w.WriteString(value)
+}
+
+type ippResponse struct {
+	status        uint16
+	statusMessage string
+	printers      []string
+}
+
+func (r ippResponse) err() error {
+	if r.statusMessage != "" {
+		return fmt.Errorf("errore IPP 0x%04x: %s", r.status, r.statusMessage)
+	}
+	return fmt.Errorf("errore IPP 0x%04x", r.status)
+}
+
+func parseIPPResponse(raw []byte) (ippResponse, error) {
+	if len(raw) < 8 {
+		return ippResponse{}, errors.New("risposta IPP incompleta")
+	}
+	res := ippResponse{status: binary.BigEndian.Uint16(raw[2:4])}
+	i := 8
+	var group byte
+	var lastName string
+	for i < len(raw) {
+		tag := raw[i]
+		i++
+		if tag == ippTagEnd {
+			return res, nil
+		}
+		if tag < 0x10 {
+			group = tag
+			lastName = ""
+			continue
+		}
+		if i+2 > len(raw) {
+			return ippResponse{}, errors.New("risposta IPP troncata (nome attributo)")
+		}
+		nameLen := int(binary.BigEndian.Uint16(raw[i : i+2]))
+		i += 2
+		if i+nameLen+2 > len(raw) {
+			return ippResponse{}, errors.New("risposta IPP troncata (lunghezza valore)")
+		}
+		if nameLen > 0 {
+			lastName = string(raw[i : i+nameLen])
+		}
+		i += nameLen
+		valLen := int(binary.BigEndian.Uint16(raw[i : i+2]))
+		i += 2
+		if i+valLen > len(raw) {
+			return ippResponse{}, errors.New("risposta IPP troncata (valore attributo)")
+		}
+		val := string(raw[i : i+valLen])
+		i += valLen
+
+		if group == ippTagPrinter && lastName == "printer-name" && val != "" {
+			res.printers = append(res.printers, val)
+		} else if group == ippTagOperation && lastName == "status-message" && res.statusMessage == "" {
+			res.statusMessage = val
+		}
+	}
+	return ippResponse{}, errors.New("risposta IPP senza terminatore")
 }

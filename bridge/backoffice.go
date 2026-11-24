@@ -38,16 +38,13 @@ func (s *server) backoffice(fn func(http.ResponseWriter, *http.Request) (any, er
 		origin := r.Header.Get("Origin")
 		h := w.Header()
 		h.Add("Vary", "Origin")
-		if origin != "" {
-			// Set even when refused, so the page can read why.
-			h.Set("Access-Control-Allow-Origin", origin)
-		}
 		if !s.originAllowed(origin) {
 			writeJSON(w, http.StatusForbidden, map[string]string{
 				"error": fmt.Sprintf("sito non autorizzato (%s): aggiungilo ai siti autorizzati dal pannello del bridge", origin),
 			})
 			return
 		}
+		h.Set("Access-Control-Allow-Origin", origin)
 		if r.Method == http.MethodOptions { // CORS preflight
 			h.Set("Access-Control-Allow-Methods", "GET, POST")
 			h.Set("Access-Control-Allow-Headers", "Content-Type")
@@ -83,11 +80,15 @@ func (s *server) handlePublicPrinters(_ http.ResponseWriter, _ *http.Request) (a
 // ---- allowed sites, edited from the bridge panel (same-origin API) ----
 
 // normalizeOrigin accepts "https://shop.example" (scheme and host, optional port, nothing else).
+// Plain HTTP is allowed only for loopback addresses (local development).
 func normalizeOrigin(raw string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" ||
 		(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
 		return "", fmt.Errorf("%q non è un indirizzo di sito valido (es. https://www.example.com)", raw)
+	}
+	if u.Scheme == "http" && !isLoopbackHost(strings.ToLower(u.Hostname())) {
+		return "", fmt.Errorf("%q usa HTTP in chiaro: per siti remoti è obbligatorio HTTPS", raw)
 	}
 	return u.Scheme + "://" + strings.ToLower(u.Host), nil
 }

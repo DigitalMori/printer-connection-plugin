@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release
@@ -28,7 +28,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       release: ${{ steps.version.outputs.release }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Is this version already released?
         id: version
@@ -57,8 +57,8 @@ jobs:
     env:
       VERSION: ${{ needs.check.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-go@3041bf56c941b39c61721a86cd11f3bb1338122a # v5.2.0
         with:
           go-version-file: bridge/go.mod
           cache-dependency-path: bridge/go.sum
@@ -70,7 +70,7 @@ jobs:
           go vet ./...
           go test ./...
       - name: Set up QEMU (arm64 build runs emulated)
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
         with:
           platforms: arm64
       - name: Build binaries (Ubuntu 22.04 container, GTK 3 + WebKitGTK 4.1)
@@ -87,16 +87,17 @@ jobs:
       - name: Build AppImages
         run: |
           export APPIMAGETOOL="$RUNNER_TEMP/appimagetool"
-          curl -fsSL -o "$APPIMAGETOOL" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          curl -fsSL -o "$APPIMAGETOOL" https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+          printf '%s  %s\n' "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0" "$APPIMAGETOOL" | sha256sum -c -
           chmod +x "$APPIMAGETOOL"
           for arch in amd64 arm64; do
             packaging/linux/appimage.sh "$arch" "$VERSION" "dist/printbridge-linux-$arch"
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.5.0
         with:
           name: release-linux
           path: dist/*
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.5.0
         with:
           name: linux-binaries # input of the Flatpak job
           path: dist/printbridge-linux-*
@@ -113,14 +114,14 @@ jobs:
       VERSION: ${{ needs.check.outputs.version }}
       ARCH: ${{ matrix.arch }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
         with:
           name: linux-binaries
           path: dist
       - name: Set up QEMU (aarch64 build commands run emulated)
         if: matrix.arch != 'x86_64'
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
         with:
           platforms: arm64
       - name: Install flatpak-builder
@@ -136,7 +137,7 @@ jobs:
           mkdir -p out
           flatpak build-bundle --arch="$ARCH" --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
             repo "out/ZenShopPrintBridge-$VERSION-linux-$ARCH.flatpak" com.zenshop.PrintBridge
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.5.0
         with:
           name: release-flatpak-${{ matrix.arch }}
           path: out/*.flatpak
@@ -153,8 +154,8 @@ jobs:
       VERSION: ${{ needs.check.outputs.version }}
       MSYS_NO_PATHCONV: "1" # keep ISCC's /D and /O switches as they are
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-go@3041bf56c941b39c61721a86cd11f3bb1338122a # v5.2.0
         with:
           go-version-file: bridge/go.mod
           cache-dependency-path: bridge/go.sum
@@ -176,7 +177,7 @@ jobs:
             "$iscc" /Qp "/DAppVersion=$VERSION" "/DArch=$innoarch" "/DSourceExe=$exe" "/O$out" packaging/windows/printbridge.iss
           done
           rm dist/printbridge-windows-*.exe
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.5.0
         with:
           name: release-windows
           path: dist/*
@@ -189,14 +190,14 @@ jobs:
     env:
       VERSION: ${{ needs.check.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-go@3041bf56c941b39c61721a86cd11f3bb1338122a # v5.2.0
         with:
           go-version-file: bridge/go.mod
           cache-dependency-path: bridge/go.sum
       - name: Build app and .dmg
         run: packaging/macos/build-app.sh "$VERSION"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.5.0
         with:
           name: release-macos
           path: dist/*.dmg
@@ -207,10 +208,12 @@ jobs:
     if: needs.check.outputs.release == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-python@0b96fae5e62d563516166a7b7528e18370e7e163 # v5.5.0
         with:
           python-version: "3.12"
+      - name: Install signing dependencies
+        run: pip install --quiet --only-binary=:all: cryptography==50.0.2
       - name: Sign and package plugin
         env:
           PLUGIN_SIGNING_KEY: ${{ secrets.PLUGIN_SIGNING_KEY }}
@@ -220,7 +223,6 @@ jobs:
             echo "::error::secret PLUGIN_SIGNING_KEY is not set"
             exit 1
           fi
-          pip install --quiet cryptography
           key="$RUNNER_TEMP/plugin_signing_key.pem"
           trap 'rm -f "$key"' EXIT
           (umask 077; printf '%s\n' "$PLUGIN_SIGNING_KEY" > "$key")
@@ -231,7 +233,7 @@ jobs:
             exit 1
           fi
           python3 tools/plugin_package.py pack label_printer dist/label_printer.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.5.0
         with:
           name: release-plugin
           path: dist/label_printer.zip
@@ -240,10 +242,12 @@ jobs:
   release:
     needs: [check, linux, flatpak, windows, macos, plugin]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     env:
       VERSION: ${{ needs.check.outputs.version }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
         with:
           pattern: release-*
           path: dist

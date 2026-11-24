@@ -54,3 +54,17 @@ func TestLaunchCommandForAppImageAndFlatpak(t *testing.T) {
 		t.Fatalf("Flatpak entry must go to the host autostart dir, got %s", path)
 	}
 }
+
+func TestDesktopQuoteAndFlatpakIDValidation(t *testing.T) {
+	q, err := desktopQuote(`/opt/100% "bridge"/app`)
+	if err != nil || q != `"/opt/100%% \"bridge\"/app"` {
+		t.Fatalf("desktopQuote = (%q, %v)", q, err)
+	}
+	if _, err := desktopQuote("/opt/app\nExec=evil"); err == nil {
+		t.Fatal("newline in Exec argument must be rejected")
+	}
+	t.Setenv("FLATPAK_ID", "com.evil\nExec=sh")
+	if _, err := launchCommand(); err == nil {
+		t.Fatal("malicious FLATPAK_ID must be rejected")
+	}
+}

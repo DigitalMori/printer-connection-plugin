@@ -20,8 +20,8 @@ finish-args:
   # org.kde.StatusNotifierItem-<pid>-<n>; Flatpak only accepts a wildcard as a whole last element.
   - --talk-name=org.kde.StatusNotifierWatcher
   - --own-name=org.kde.*
-  # USB printers: lpstat/lp run on the host (flatpak-spawn --host), where CUPS and its queues are.
-  - --talk-name=org.freedesktop.Flatpak
+  # USB printers: direct IPP over the host CUPS socket (no host command execution needed).
+  - --socket=cups
   # "Avvia all'accesso": the entry goes to the host's ~/.config/autostart.
   - --filesystem=xdg-config/autostart:create
 modules:

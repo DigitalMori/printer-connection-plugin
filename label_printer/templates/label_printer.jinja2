@@ -323,7 +323,7 @@
     function pairUsb() {
       if (!hasUsb) return Promise.reject(new Error(M.noUsb));
       if (device) return Promise.resolve(device);
-      return navigator.usb.requestDevice({ filters: [] }).then((d) => {
+      return navigator.usb.requestDevice({ filters: [{ classCode: 7 }] }).then((d) => {
         device = d; store.set("usb", JSON.stringify({ v: d.vendorId, p: d.productId })); renderPrinters(); return d;
       });
     }
@@ -334,8 +334,8 @@
       for (const itf of device.configuration.interfaces) {
         for (const alt of itf.alternates) {
           const ep = alt.endpoints.find((e) => e.direction === "out" && e.type === "bulk");
-          // Prefer the printer class (7); otherwise take the first interface with a bulk OUT endpoint.
-          if (ep && (!target || alt.interfaceClass === 7)) target = { itf: itf.interfaceNumber, alt: alt.alternateSetting, ep: ep.endpointNumber };
+          // Restrict to USB Printer Class (7) bulk OUT endpoints so raw ZPL is never sent to unrelated devices.
+          if (ep && alt.interfaceClass === 7) target = { itf: itf.interfaceNumber, alt: alt.alternateSetting, ep: ep.endpointNumber };
         }
       }
       if (!target) throw new Error(M.noEndpoint);

@@ -12,13 +12,22 @@ import (
 // networkTransport sends raw data over TCP to a printer on a private LAN address.
 type networkTransport struct{}
 
+const (
+	minPrinterPort = 9100
+	maxPrinterPort = 9199
+)
+
+func validPrinterPort(port int) bool {
+	return port >= minPrinterPort && port <= maxPrinterPort
+}
+
 func (networkTransport) Normalize(p *Printer) error {
 	p.Host, p.Queue = strings.TrimSpace(p.Host), ""
 	if p.Port == 0 {
-		p.Port = 9100
+		p.Port = minPrinterPort
 	}
-	if p.Port < 1 || p.Port > 65535 {
-		return errors.New("porta non valida")
+	if !validPrinterPort(p.Port) {
+		return fmt.Errorf("porta non valida (consentite solo %d–%d per stampanti RAW)", minPrinterPort, maxPrinterPort)
 	}
 	_, err := resolvePrivate(p.Host)
 	return err
@@ -50,6 +59,9 @@ func (networkTransport) Describe(p Printer) string {
 }
 
 func dialPrinter(p Printer) (net.Conn, error) {
+	if !validPrinterPort(p.Port) {
+		return nil, fmt.Errorf("porta %d non consentita (solo %d–%d)", p.Port, minPrinterPort, maxPrinterPort)
+	}
 	ip, err := resolvePrivate(p.Host)
 	if err != nil {
 		return nil, err
@@ -61,7 +73,8 @@ func dialPrinter(p Printer) (net.Conn, error) {
 	return conn, nil
 }
 
-// resolvePrivate resolves host and accepts only LAN addresses, so the bridge cannot reach the internet.
+// resolvePrivate resolves host and accepts only private RFC1918/ULA LAN addresses
+// (excluding public IPs and link-local 169.254.0.0/16 cloud metadata ranges).
 func resolvePrivate(host string) (net.IP, error) {
 	if host == "" || len(host) > 253 {
 		return nil, errors.New("indirizzo stampante obbligatorio")
@@ -71,7 +84,7 @@ func resolvePrivate(host string) (net.IP, error) {
 		return nil, fmt.Errorf("indirizzo %q non risolvibile", host)
 	}
 	for _, ip := range ips {
-		if ip.IsPrivate() || ip.IsLinkLocalUnicast() {
+		if ip.IsPrivate() {
 			return ip, nil
 		}
 	}

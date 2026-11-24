@@ -53,8 +53,8 @@ WebKitGTK 4.1 su Linux. Il log è in `printbridge.log`, nella stessa cartella di
 - **Linux, icona di stato:** GNOME mostra l'icona solo con l'estensione "AppIndicator and KStatusNotifierItem
   Support" (già attiva su Ubuntu). Senza, il bridge funziona lo stesso: il pannello è su `http://127.0.0.1:9180`.
 - **Server o terminale:** `printbridge -headless` avvia il bridge senza icona.
-- **Flatpak e stampanti USB:** `lpstat`/`lp` girano sul sistema (`flatpak-spawn --host`), quindi il Flatpak
-  chiede il permesso `org.freedesktop.Flatpak`: in pratica può eseguire comandi fuori dal sandbox.
+- **Flatpak e stampanti USB:** il bridge parla direttamente con CUPS via IPP attraverso il permesso
+  `--socket=cups` (senza eseguire comandi fuori dal sandbox).
 - **Disinstallare su macOS e Linux:** togli prima la spunta da "Avvia all'accesso" (oppure cancella
   `~/Library/LaunchAgents/com.zenshop.printbridge.plist` / `~/.config/autostart/zenshop-printbridge.desktop`).
   Su Windows lo fa il programma di disinstallazione.
@@ -76,8 +76,9 @@ in `dist/`):
 
 Configurazione: al primo avvio viene creato `config.json` nella cartella di configurazione utente
 (`~/.config/zenshop-printbridge/` su Linux, `~/Library/Application Support/zenshop-printbridge/` su macOS,
-`%AppData%\zenshop-printbridge\` su Windows). `allowed_origins` contiene gli origin del backoffice
-autorizzati (default: `https://www.gpmotoshop.com`, `https://gpmotoshop.com`). Le stampanti si aggiungono
+`%AppData%\zenshop-printbridge\` su Windows). `allowed_origins` contiene gli origin HTTPS del backoffice
+autorizzati (vuoto di default: va aggiunto il proprio backoffice dal pannello del bridge; `http://` è
+consentito solo su loopback per sviluppo locale). Le stampanti si aggiungono
 dalla finestra del bridge (`http://127.0.0.1:9180`), scegliendo il collegamento **Rete** o **USB**.
 
 ### Stampanti USB

@@ -1,15 +1,20 @@
 package main
 
 import (
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
 
-const shop = "https://shop.example"
+const (
+	shop      = "https://shop.example"
+	testToken = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+)
 
 func testServer(t *testing.T) http.Handler {
 	t.Helper()
@@ -19,7 +24,7 @@ func testServer(t *testing.T) http.Handler {
 	if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	srv, err := newHTTPServer(path)
+	srv, err := newHTTPServer(path, testToken)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,8 +53,9 @@ func TestBackofficePreflightOnlyForAllowedSites(t *testing.T) {
 		t.Fatalf("preflight from allowed site: %d %v", rec.Code, rec.Header())
 	}
 	if rec := call(h, http.MethodOptions, "/api/v1/print", "https://evil.example", ""); rec.Code != http.StatusForbidden ||
+		rec.Header().Get("Access-Control-Allow-Origin") != "" ||
 		rec.Header().Get("Access-Control-Allow-Methods") != "" {
-		t.Fatalf("preflight from another site must be refused: %d %v", rec.Code, rec.Header())
+		t.Fatalf("preflight from another site must be refused without ACAO: %d %v", rec.Code, rec.Header())
 	}
 }
 
@@ -74,6 +80,7 @@ func TestPanelAPIStaysSameOrigin(t *testing.T) {
 	req.Host = "127.0.0.1:9180"
 	req.Header.Set("Origin", shop) // even an allowed site cannot change the configuration
 	req.Header.Set("X-Print-Bridge", "1")
+	req.Header.Set("X-Print-Bridge-Token", testToken)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden {
@@ -81,11 +88,130 @@ func TestPanelAPIStaysSameOrigin(t *testing.T) {
 	}
 }
 
-func TestNormalizeOrigin(t *testing.T) {
-	if o, err := normalizeOrigin(" https://WWW.Shop.example/ "); err != nil || o != "https://www.shop.example" {
-		t.Fatalf("got %q %v", o, err)
+func TestPanelAPIRequiresToken(t *testing.T) {
+	h := testServer(t)
+	for _, tok := range []string{"", "wrong-token", testToken[:len(testToken)-1] + "0"} {
+		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9180/api/config", nil)
+		req.Host = "127.0.0.1:9180"
+		req.Header.Set("X-Print-Bridge", "1")
+		if tok != "" {
+			req.Header.Set("X-Print-Bridge-Token", tok)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("token %q must be rejected with 401, got %d %s", tok, rec.Code, rec.Body)
+		}
 	}
-	for _, bad := range []string{"shop.example", "ftp://shop.example", "https://shop.example/admin", "https://u@shop.example"} {
+
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9180/api/config", nil)
+	req.Host = "127.0.0.1:9180"
+	req.Header.Set("X-Print-Bridge", "1")
+	req.Header.Set("X-Print-Bridge-Token", testToken)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("valid token must be accepted, got %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestAlreadyRunningVerifiesBridgeIdentity(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	path := filepath.Join(t.TempDir(), "config.json")
+	cfg := `{"listen":"` + addr + `","allowed_origins":[],"printers":[]}`
+	if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv, err := newHTTPServer(path, testToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go srv.Serve(ln)
+	t.Cleanup(func() { _ = srv.Close() })
+
+	if !alreadyRunning(addr, testToken) {
+		t.Fatal("expected alreadyRunning to verify genuine bridge with valid token")
+	}
+	if alreadyRunning(addr, "") || alreadyRunning(addr, "deadbeef") {
+		t.Fatal("alreadyRunning must reject missing or wrong token")
+	}
+
+	// A rogue local HTTP server on a port must NOT be treated as a running bridge.
+	rogue := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("<html>evil</html>"))
+	}))
+	t.Cleanup(rogue.Close)
+	rogueAddr := strings.TrimPrefix(rogue.URL, "http://")
+	if alreadyRunning(rogueAddr, testToken) {
+		t.Fatal("alreadyRunning must reject a rogue server")
+	}
+}
+
+func TestTokenFilePermissionsAndLifecycle(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	if err := writeToken(cfgPath, testToken); err != nil {
+		t.Fatal(err)
+	}
+	if got := readToken(cfgPath); got != testToken {
+		t.Fatalf("readToken = %q, want %q", got, testToken)
+	}
+	if runtime.GOOS != "windows" {
+		fi, err := os.Stat(tokenPath(cfgPath))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.Mode().Perm() != 0o600 {
+			t.Fatalf("token file perm = %o, want 0600", fi.Mode().Perm())
+		}
+	}
+	removeToken(cfgPath)
+	if got := readToken(cfgPath); got != "" {
+		t.Fatalf("expected empty token after remove, got %q", got)
+	}
+}
+
+func TestRotatingLogCapsSize(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "printbridge.log")
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	rl := &rotatingLog{f: f, maxBytes: 32}
+	for i := 0; i < 10; i++ {
+		if _, err := rl.Write([]byte("0123456789\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Size() > 32 {
+		t.Fatalf("log exceeded maxBytes: %d", fi.Size())
+	}
+}
+
+func TestNormalizeOrigin(t *testing.T) {
+	if len(defaultConfig().AllowedOrigins) != 0 {
+		t.Fatalf("defaultConfig must not pre-authorize third-party origins: %v", defaultConfig().AllowedOrigins)
+	}
+	for _, tc := range []struct{ in, want string }{
+		{" https://WWW.Shop.example/ ", "https://www.shop.example"},
+		{"http://localhost:8000", "http://localhost:8000"},
+		{"http://127.0.0.1:8000/", "http://127.0.0.1:8000"},
+		{"http://[::1]:8000", "http://[::1]:8000"},
+	} {
+		if o, err := normalizeOrigin(tc.in); err != nil || o != tc.want {
+			t.Fatalf("normalizeOrigin(%q) = (%q, %v), want (%q, nil)", tc.in, o, err, tc.want)
+		}
+	}
+	for _, bad := range []string{"shop.example", "http://shop.example", "http://192.168.1.10:8000", "ftp://shop.example", "https://shop.example/admin", "https://u@shop.example"} {
 		if _, err := normalizeOrigin(bad); err == nil {
 			t.Fatalf("%q must be refused", bad)
 		}
