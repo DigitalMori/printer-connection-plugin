@@ -83,6 +83,8 @@
       bridgeNoPrinters: {{ _('No printer configured in the bridge')|tojson }},
       bridgeOn: {{ _('Bridge connected')|tojson }},
       bridgeTimeout: {{ _('The print bridge does not answer. Is it installed and running on this computer?')|tojson }},
+      bridgeCsp: {{ _('ZenShop does not let this page reach the print bridge: update ZenShop (loopback_origins support for plugin pages).')|tojson }},
+      bridgeLna: {{ _('The browser blocked the print bridge: allow "local network access" for this site (padlock icon in the address bar), then press refresh.')|tojson }},
       usbPrinter: {{ _('USB printer (direct, WebUSB)')|tojson }},
       systemPrinter: {{ _('System printer (browser print dialog)')|tojson }},
       noUsb: {{ _('This browser does not support WebUSB. Use Chrome, Edge or Chromium, or the system printer option.')|tojson }},
@@ -341,12 +343,25 @@
     // this page's connect-src. The bridge answers CORS only to the sites authorised in its panel.
     // Chrome asks once for "local network access" (targetAddressSpace tells it this is a loopback call).
     const BRIDGE = "http://127.0.0.1:9180"; // must match loopback_origins in plugin.py
+    // A failed fetch only says "TypeError": remember a CSP refusal of the bridge to explain it.
+    let bridgeCspBlocked = false;
+    document.addEventListener("securitypolicyviolation", (e) => {
+      if (e.effectiveDirective === "connect-src" && String(e.blockedURI || "").startsWith(BRIDGE)) bridgeCspBlocked = true;
+    });
+    async function bridgeFailure() {
+      if (bridgeCspBlocked) return M.bridgeCsp;
+      try {
+        const st = await navigator.permissions.query({ name: "loopback-network" });
+        if (st.state === "denied") return M.bridgeLna;
+      } catch (_) { /* permission name unknown to this browser */ }
+      return M.bridgeTimeout;
+    }
     async function bridgeFetch(path, init) {
       let res;
       try {
         res = await fetch(BRIDGE + path, { mode: "cors", credentials: "omit", targetAddressSpace: "loopback",
           signal: AbortSignal.timeout(20000), ...init });
-      } catch (_) { throw new Error(M.bridgeTimeout); }
+      } catch (_) { await new Promise((r) => setTimeout(r, 0)); throw new Error(await bridgeFailure()); }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || M.printFailed);
       return data;

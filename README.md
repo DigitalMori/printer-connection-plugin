@@ -31,9 +31,10 @@ Poi Backoffice → Plugin → carica `label_printer.zip`. Per prove locali: `./i
 
 ## Bridge (`bridge/`, Go)
 Programma che resta in background con un'icona nella barra di stato (barra dei menu su macOS, area di
-notifica su Windows). Il menu dell'icona ha **Apri pannello** (configurazione delle stampanti),
+notifica su Windows). Il menu dell'icona ha **Impostazioni…** (stampanti e siti autorizzati, in una finestra del programma),
 **Avvia all'accesso** (attivo dopo l'installazione) ed **Esci**. Se lo si avvia una seconda volta apre
-solo il pannello. Il log è in `printbridge.log`, nella stessa cartella di `config.json`.
+solo le impostazioni. La finestra usa il motore web del sistema: WebView2 su Windows, WKWebView su macOS,
+WebKitGTK 4.1 su Linux. Il log è in `printbridge.log`, nella stessa cartella di `config.json`.
 
 ### Installazione (file della release)
 | Sistema | File | Note |
@@ -46,6 +47,9 @@ solo il pannello. Il log è in `printbridge.log`, nella stessa cartella di `conf
 | Linux (AppImage) | `ZenShopPrintBridge-X.Y.Z-linux-x86_64.AppImage` / `…-aarch64.AppImage` | Rendilo eseguibile (`chmod +x`) e avvialo. Tienilo in una cartella fissa (es. `~/Applicazioni`): l'avvio all'accesso punta a quel file. |
 | Linux (Flatpak) | `ZenShopPrintBridge-X.Y.Z-linux-x86_64.flatpak` / `…-aarch64.flatpak` | `flatpak install --user ./ZenShopPrintBridge-….flatpak` (scarica da Flathub il runtime se manca), poi avvialo dal menu delle applicazioni. |
 
+- **Linux, librerie:** binari, AppImage, `.deb` e `.rpm` richiedono GTK 3 e WebKitGTK 4.1 (`libwebkit2gtk-4.1-0`
+  su Debian/Ubuntu, `webkit2gtk4.1` su Fedora; i pacchetti li installano da soli) e glibc 2.34 o successiva.
+  Il Flatpak li prende dal runtime GNOME.
 - **Linux, icona di stato:** GNOME mostra l'icona solo con l'estensione "AppIndicator and KStatusNotifierItem
   Support" (già attiva su Ubuntu). Senza, il bridge funziona lo stesso: il pannello è su `http://127.0.0.1:9180`.
 - **Server o terminale:** `printbridge -headless` avvia il bridge senza icona.
@@ -56,11 +60,13 @@ solo il pannello. Il log è in `printbridge.log`, nella stessa cartella di `conf
   Su Windows lo fa il programma di disinstallazione.
 
 ### Build
-Gli installer li produce il workflow di release: ogni sistema su un runner proprio, perché l'icona di
-stato su macOS richiede cgo. In locale (Linux e Windows, x86_64 e ARM64, in `dist/`):
+Gli installer li produce il workflow di release: macOS su un runner Mac, Linux in un container Ubuntu 22.04
+(GTK/WebKitGTK, arm64 emulato), Windows in Go puro. In locale (Windows x86_64/ARM64 e Linux per questa macchina,
+in `dist/`):
 
     cd bridge && ./build.sh 1.2.0
 
+- Linux come nella release (serve Docker): `packaging/linux/build-binary.sh amd64 1.2.0`
 - macOS (solo su un Mac): `packaging/macos/build-app.sh 1.2.0`
 - Pacchetti `.deb`/`.rpm`: [packaging/linux/nfpm.yaml](packaging/linux/nfpm.yaml) (istruzioni nel file)
 - AppImage: [packaging/linux/appimage.sh](packaging/linux/appimage.sh) (serve `appimagetool`)
@@ -95,7 +101,7 @@ La pagina Etichette chiama il bridge direttamente dal browser (`http://127.0.0.1
 - il bridge risponde (CORS) solo ai siti in **Siti autorizzati**, che si gestiscono dal pannello del bridge;
 - Chrome/Edge (142+) chiedono una volta il permesso di "accedere alla rete locale": va concesso.
 
-Il pannello del bridge serve solo alla configurazione e si apre dall'icona: per stampare non deve essere aperto.
+Le impostazioni del bridge si aprono dall'icona (Impostazioni…): per stampare non devono essere aperte.
 
 ### Sicurezza
 - Ascolta solo su loopback (`127.0.0.1`); rifiuta Host estranei (DNS rebinding).

@@ -1,13 +1,19 @@
-# Flatpak of the ZenShop print bridge. It packages the prebuilt static binary (dist/printbridge-linux-*),
+# Flatpak of the ZenShop print bridge. It packages the prebuilt binary (dist/printbridge-linux-*),
 # so no Go SDK is needed:
 #   flatpak-builder --arch=x86_64 --install-deps-from=flathub --repo=repo build packaging/linux/flatpak/com.zenshop.PrintBridge.yml
 #   flatpak build-bundle --arch=x86_64 --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo repo out.flatpak com.zenshop.PrintBridge
 app-id: com.zenshop.PrintBridge
-runtime: org.freedesktop.Platform
-runtime-version: "25.08"
-sdk: org.freedesktop.Sdk
+# GNOME runtime: it provides GTK 3 and WebKitGTK 4.1 for the settings window.
+runtime: org.gnome.Platform
+runtime-version: "50"
+sdk: org.gnome.Sdk
 command: zenshop-printbridge
 finish-args:
+  # Settings window (GTK + WebKitGTK).
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --device=dri
   # Local panel/API on 127.0.0.1 and raw TCP to network label printers.
   - --share=network
   # Status bar icon (StatusNotifierItem over the session bus). The icon owns

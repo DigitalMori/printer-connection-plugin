@@ -11,9 +11,9 @@ import (
 var trayTemplatePNG []byte // macOS menu bar: black on transparent, tinted by the system
 
 type trayOptions struct {
-	Panel     string // URL of the bridge panel
-	Listen    string // address the bridge listens on
-	Autostart Autostart
+	Listen       string // address the bridge listens on
+	Autostart    Autostart
+	OpenSettings func() // opens the settings window
 }
 
 // runTray shows the status bar icon and blocks until "Quit" (it must run on the main goroutine).
@@ -30,7 +30,7 @@ func trayReady(o trayOptions) {
 	listening := systray.AddMenuItem("In ascolto su "+o.Listen, "")
 	listening.Disable()
 	systray.AddSeparator()
-	open := systray.AddMenuItem("Apri pannello", "Configura le stampanti del bridge")
+	open := systray.AddMenuItem("Impostazioni…", "Stampanti e siti autorizzati del bridge")
 	auto := systray.AddMenuItemCheckbox("Avvia all'accesso", "Avvia il bridge quando accedi al computer", o.Autostart.Enabled())
 	systray.AddSeparator()
 	quit := systray.AddMenuItem("Esci", "Chiudi il bridge: il backoffice non potrà più stampare")
@@ -39,9 +39,7 @@ func trayReady(o trayOptions) {
 		for {
 			select {
 			case <-open.ClickedCh:
-				if err := openURL(o.Panel); err != nil {
-					log.Printf("open panel: %v", err)
-				}
+				o.OpenSettings()
 			case <-auto.ClickedCh:
 				want := !auto.Checked()
 				if err := o.Autostart.SetEnabled(want); err != nil {

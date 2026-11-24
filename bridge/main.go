@@ -2,7 +2,9 @@
 // (raw TCP) or attached over USB (raw job through the OS print queue).
 //
 // It runs in the background with an icon in the status bar (menu bar on macOS, notification area
-// on Windows), starts at login, and serves its panel and local API on a loopback address only.
+// on Windows), starts at login, and serves its local API on a loopback address only. Its settings
+// open in a native window ("-settings", a separate process: the window and the status bar icon each
+// need the main thread's event loop).
 package main
 
 import (
@@ -30,6 +32,7 @@ func main() {
 	}
 	cfgPath := flag.String("config", defaultPath, "configuration file (created on first run)")
 	headless := flag.Bool("headless", false, "run without the status bar icon (servers, terminals)")
+	settings := flag.Bool("settings", false, "open the settings window of the running bridge")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
 	if *showVersion {
@@ -50,12 +53,14 @@ func main() {
 	}
 	panel := "http://" + srv.Addr + "/"
 
-	// One bridge per user: a second launch (e.g. from the Start menu) only opens the panel.
+	if *settings {
+		showSettings(panel)
+		return
+	}
+	// One bridge per user: a second launch (e.g. from the Start menu) only opens the settings.
 	if alreadyRunning(srv.Addr) {
-		log.Printf("bridge already running on %s: opening its panel", srv.Addr)
-		if err := openURL(panel); err != nil {
-			log.Printf("open panel: %v", err)
-		}
+		log.Printf("bridge already running on %s: opening its settings", srv.Addr)
+		showSettings(panel)
 		return
 	}
 	ln, err := net.Listen("tcp", srv.Addr)
@@ -91,7 +96,7 @@ func main() {
 			log.Printf("autostart: %v", err)
 		}
 	}
-	runTray(trayOptions{Panel: panel, Listen: srv.Addr, Autostart: auto}, shutdown)
+	runTray(trayOptions{Listen: srv.Addr, Autostart: auto, OpenSettings: newSettingsLauncher(*cfgPath).Open}, shutdown)
 }
 
 // alreadyRunning reports whether something already answers on addr (another bridge instance).

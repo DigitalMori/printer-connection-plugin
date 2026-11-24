@@ -17,6 +17,21 @@ async function api(path, opts = {}) {
   return data;
 }
 
+// Two-step button instead of confirm(): native web views (WKWebView) may not show JS dialogs.
+function confirmClick(button, question, action) {
+  const label = button.textContent;
+  button.onclick = async () => {
+    if (button.dataset.armed !== "1") {
+      button.dataset.armed = "1"; button.textContent = "Confermi?"; status(question, false);
+      setTimeout(() => { if (button.isConnected) { button.dataset.armed = ""; button.textContent = label; } }, 4000);
+      return;
+    }
+    button.dataset.armed = ""; button.textContent = label;
+    await action();
+  };
+  return button;
+}
+
 function status(msg, ok) { $("status").textContent = msg; $("status").className = "small " + (ok ? "ok" : "err"); }
 
 function render() {
@@ -39,7 +54,10 @@ function render() {
         finally { b.disabled = false; b.textContent = "Prova"; }
       }),
       btn("Modifica", () => edit(p)),
-      btn("Elimina", async () => { if (!confirm(`Eliminare «${p.name}»?`)) return; try { printers = await api("/api/printers/" + encodeURIComponent(p.id), { method: "DELETE" }); render(); } catch (e) { status(e.message, false); } }));
+      confirmClick(btn("Elimina"), `Premi di nuovo «Confermi?» per eliminare «${p.name}».`, async () => {
+        try { printers = await api("/api/printers/" + encodeURIComponent(p.id), { method: "DELETE" }); render(); status("Stampante eliminata.", true); }
+        catch (e) { status(e.message, false); }
+      }));
     ul.append(li);
   }
 }
@@ -96,10 +114,8 @@ function renderOrigins() {
     const li = document.createElement("li"), info = document.createElement("div"), b = document.createElement("button");
     info.className = "info"; info.textContent = o;
     b.type = "button"; b.className = "ghost"; b.textContent = "Rimuovi";
-    b.onclick = async () => {
-      if (!confirm(`Rimuovere «${o}»? Da quel sito non si potrà più stampare.`)) return;
-      await saveOrigins(allowed.filter((x) => x !== o), "Sito rimosso.");
-    };
+    confirmClick(b, `Premi di nuovo «Confermi?» per rimuovere ${o}: da quel sito non si potrà più stampare.`,
+      () => saveOrigins(allowed.filter((x) => x !== o), "Sito rimosso."));
     li.append(info, b);
     ul.append(li);
   }

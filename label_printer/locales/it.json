@@ -43,5 +43,7 @@
   "Direct USB printing from the browser (Chrome, Edge): the size set here is sent straight to the printer.": "Stampa USB diretta dal browser (Chrome, Edge): la misura impostata qui viene inviata direttamente alla stampante.",
   "System printing: set the same size as here in the printer driver.": "Stampa tramite sistema: configura nel driver della stampante la stessa misura impostata qui.",
   "Refresh the print bridge printers": "Aggiorna le stampanti del bridge",
-  "Bridge not reachable: start it and press refresh": "Bridge non raggiungibile: avvialo e premi aggiorna"
+  "Bridge not reachable: start it and press refresh": "Bridge non raggiungibile: avvialo e premi aggiorna",
+  "ZenShop does not let this page reach the print bridge: update ZenShop (loopback_origins support for plugin pages).": "ZenShop non permette a questa pagina di raggiungere il bridge: aggiorna ZenShop (supporto loopback_origins per le pagine dei plugin).",
+  "The browser blocked the print bridge: allow \"local network access\" for this site (padlock icon in the address bar), then press refresh.": "Il browser ha bloccato il bridge: consenti l'«accesso alla rete locale» per questo sito (icona del lucchetto nella barra degli indirizzi), poi premi aggiorna."
 }

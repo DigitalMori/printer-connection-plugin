@@ -13,8 +13,8 @@ rm -rf "$app"
 
 for arch in arm64 amd64; do
   clang_arch="$arch"; [ "$arch" = amd64 ] && clang_arch=x86_64
-  (cd bridge && CGO_ENABLED=1 GOOS=darwin GOARCH="$arch" CC="clang -arch $clang_arch" \
-    CGO_CFLAGS="-mmacosx-version-min=11.0" CGO_LDFLAGS="-mmacosx-version-min=11.0" \
+  (cd bridge && CGO_ENABLED=1 GOOS=darwin GOARCH="$arch" CC="clang -arch $clang_arch" CXX="clang++ -arch $clang_arch" \
+    CGO_CFLAGS="-mmacosx-version-min=11.0" CGO_CXXFLAGS="-mmacosx-version-min=11.0" CGO_LDFLAGS="-mmacosx-version-min=11.0" \
     go build -trimpath -ldflags "-s -w -X main.version=$version" -o "$work/printbridge-$arch" .)
 done
 

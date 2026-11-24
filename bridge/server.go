@@ -4,6 +4,7 @@
 //   - /api/...    its own panel (same-origin only): printers and allowed sites configuration;
 //   - /api/v1/... the ZenShop backoffice (CORS, allowed sites only): list printers and print
 //     (see backoffice.go).
+//
 // It sends data only to printers saved in the configuration: on private network addresses, or to
 // print queues the OS reports as installed.
 package main

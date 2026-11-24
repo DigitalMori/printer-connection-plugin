@@ -14,6 +14,16 @@ description: |
   Resta in background con un'icona nella barra di stato e invia le etichette ZPL
   alle stampanti di rete o USB per il backoffice ZenShop.
 license: AGPL-3.0
+# The settings window uses GTK 3 + WebKitGTK 4.1.
+overrides:
+  deb:
+    depends:
+      - libgtk-3-0
+      - libwebkit2gtk-4.1-0
+  rpm:
+    depends:
+      - gtk3
+      - webkit2gtk4.1
 contents:
   - src: ${BINARY}
     dst: /usr/bin/zenshop-printbridge
