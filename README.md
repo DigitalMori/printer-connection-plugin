@@ -10,11 +10,12 @@ Voce "Stampa etichette" nel menu del backoffice. La logica di stampa gira nel **
 | Stampante di sistema | Finestra di stampa del browser | Qualsiasi browser |
 
 ## Release
-Un tag `vX.Y.Z` avvia [.github/workflows/release.yml](.github/workflows/release.yml), che compila il bridge per
-tutti i sistemi, firma e impacchetta il plugin e pubblica tutto nella release del tag (con `SHA256SUMS`).
+A ogni push su `main`, [.github/workflows/release.yml](.github/workflows/release.yml) legge `version` in
+`label_printer/plugin.py`: se il tag `vX.Y.Z` non esiste ancora, compila il bridge per tutti i sistemi,
+firma e impacchetta il plugin, crea il tag e pubblica la release (con `SHA256SUMS`). Se esiste già, non fa nulla.
 
-    # prima: version = "X.Y.Z" in label_printer/plugin.py (il workflow si ferma se non coincide col tag)
-    git tag vX.Y.Z && git push origin vX.Y.Z
+Per pubblicare: aumenta `version = "X.Y.Z"` in `label_printer/plugin.py`, fai commit e push su `main`.
+Il workflow si può anche avviare a mano dalla tab Actions ("Run workflow").
 
 Configurazione del repository GitHub (una volta sola):
 - secret `PLUGIN_SIGNING_KEY`: contenuto di `~/plugin_signing_key.pem` (chiave privata Ed25519);
