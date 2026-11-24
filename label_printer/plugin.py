@@ -18,7 +18,7 @@ class LabelPrinterPlugin(BasePlugin):
 
     id = "label_printer"
     name = "Label Printer"
-    version = "1.3.2"
+    version = "1.3.3"
     description = "Prints product labels (EAN-13 / Code 128 / QR) on a thermal label printer connected to the local browser."
     author = "ZenShop"
 
