@@ -73,4 +73,5 @@ le due finestre comunicano con `postMessage`, verificando reciprocamente l'origi
 ## Limiti noti
 - macOS/Windows: eseguibili non firmati → avviso Gatekeeper/SmartScreen al primo avvio.
 - Il popup del bridge deve restare aperto (anche ridotto a icona) mentre si stampa.
-- Le taglie (size rows) non compaiono nella ricerca: usare l'inserimento manuale.
+- La ricerca usa `/api/v1/products/sellable-items` (permesso `products:read`), disponibile da ZenShop con
+  quella route: una voce per taglia, con il prezzo di listino (senza promozioni).

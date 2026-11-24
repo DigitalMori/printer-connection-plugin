@@ -219,17 +219,15 @@
     $("lpForm").addEventListener("submit", (e) => e.preventDefault());
     $("lpZplBox").addEventListener("toggle", () => { if ($("lpZplBox").open) renderPreview(); });
 
-    // ---- product search (backoffice API, same-origin session) ----
+    // ---- product search (catalog API, same-origin session, products:read) ----
+    // /api/v1/products/sellable-items returns one entry per sellable unit: a size row (with its own
+    // barcode/SKU) or a variant without sizes; a scanned barcode/SKU is an exact hit. Labels show the list price.
     let searchTimer = null, searchSeq = 0;
-    function variantsOf(p) {
-      const base = p.display_name || p.name;
-      const rows = (p.variants || []).length ? p.variants : [{ name: "", sku: "", barcode: "", price: null }];
-      return rows.map((v) => ({
-        name: base, variant: (p.variants || []).length > 1 ? v.name : "", size: "",
-        code: v.barcode || v.sku || "", sku: v.sku || "",
-        priceCents: Math.round((v.price != null ? v.price : p.price) * 100)
-      }));
-    }
+    const labelOf = (it) => ({
+      name: it.display_name || it.name || "", variant: it.variant_name && it.variant_name !== it.name ? it.variant_name : "",
+      size: it.size_value || "", code: it.barcode || it.sku || "", sku: it.sku || "",
+      priceCents: it.list_price == null ? null : Math.round(it.list_price * 100)
+    });
     function fill(l) {
       $("lpName").value = l.name; $("lpVariant").value = l.variant; $("lpSize").value = l.size;
       $("lpCode").value = l.code; $("lpSku").value = l.sku;
@@ -242,9 +240,9 @@
       if (term.length < 2) { list.innerHTML = ""; say("lpSearchMsg", "", null); return null; }
       let labels;
       try {
-        const { ok, data, message } = await ZenUI.api.request("/api/v1/products/?limit=15&search=" + encodeURIComponent(term));
+        const { ok, data, message } = await ZenUI.api.request("/api/v1/products/sellable-items?limit=30&q=" + encodeURIComponent(term));
         if (!ok) throw new Error(message || "");
-        labels = (data.items || []).flatMap(variantsOf);
+        labels = (data.items || []).map(labelOf);
       } catch (e) {
         if (seq === searchSeq) { list.innerHTML = ""; say("lpSearchMsg", (M.searchFailed + " " + (e.message || "")).trim(), "error"); }
         return null;
@@ -256,7 +254,7 @@
       labels.forEach((l) => {
         const li = document.createElement("li"), b = document.createElement("button");
         b.type = "button"; b.className = "w-full text-left py-2 px-2 rounded-md text-slate-200 hover:bg-white/5 focus-visible:bg-white/5";
-        b.textContent = [l.name, l.variant, l.code || "—"].filter(Boolean).join(" · ");
+        b.textContent = [l.name, l.variant, l.size, l.code || "—"].filter(Boolean).join(" · ");
         b.addEventListener("click", () => fill(l));
         li.appendChild(b); list.appendChild(li);
       });
