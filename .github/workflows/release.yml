@@ -93,11 +93,11 @@ jobs:
           for arch in amd64 arm64; do
             packaging/linux/appimage.sh "$arch" "$VERSION" "dist/printbridge-linux-$arch"
           done
-      - uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.5.0
+      - uses: actions/upload-artifact@6f51ac03b9356f520e9adb1b1b7802705f340c2b # v4.5.0
         with:
           name: release-linux
           path: dist/*
-      - uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.5.0
+      - uses: actions/upload-artifact@6f51ac03b9356f520e9adb1b1b7802705f340c2b # v4.5.0
         with:
           name: linux-binaries # input of the Flatpak job
           path: dist/printbridge-linux-*
@@ -137,7 +137,7 @@ jobs:
           mkdir -p out
           flatpak build-bundle --arch="$ARCH" --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
             repo "out/ZenShopPrintBridge-$VERSION-linux-$ARCH.flatpak" com.zenshop.PrintBridge
-      - uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.5.0
+      - uses: actions/upload-artifact@6f51ac03b9356f520e9adb1b1b7802705f340c2b # v4.5.0
         with:
           name: release-flatpak-${{ matrix.arch }}
           path: out/*.flatpak
@@ -177,7 +177,7 @@ jobs:
             "$iscc" /Qp "/DAppVersion=$VERSION" "/DArch=$innoarch" "/DSourceExe=$exe" "/O$out" packaging/windows/printbridge.iss
           done
           rm dist/printbridge-windows-*.exe
-      - uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.5.0
+      - uses: actions/upload-artifact@6f51ac03b9356f520e9adb1b1b7802705f340c2b # v4.5.0
         with:
           name: release-windows
           path: dist/*
@@ -197,7 +197,7 @@ jobs:
           cache-dependency-path: bridge/go.sum
       - name: Build app and .dmg
         run: packaging/macos/build-app.sh "$VERSION"
-      - uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.5.0
+      - uses: actions/upload-artifact@6f51ac03b9356f520e9adb1b1b7802705f340c2b # v4.5.0
         with:
           name: release-macos
           path: dist/*.dmg
@@ -209,7 +209,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - uses: actions/setup-python@0b96fae5e62d563516166a7b7528e18370e7e163 # v5.5.0
+      - uses: actions/setup-python@8d9ed9ac5c53483de85588cdf95a591a75ab9f55 # v5.5.0
         with:
           python-version: "3.12"
       - name: Install signing dependencies
@@ -233,7 +233,7 @@ jobs:
             exit 1
           fi
           python3 tools/plugin_package.py pack label_printer dist/label_printer.zip
-      - uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.5.0
+      - uses: actions/upload-artifact@6f51ac03b9356f520e9adb1b1b7802705f340c2b # v4.5.0
         with:
           name: release-plugin
           path: dist/label_printer.zip
