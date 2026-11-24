@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -17,10 +18,19 @@ type cupsSpooler struct{}
 
 func newSpooler() spooler { return cupsSpooler{} }
 
+// cupsCommand runs a CUPS tool. Inside a Flatpak sandbox the tools are not in the runtime, so they
+// run on the host through flatpak-spawn (the manifest grants org.freedesktop.Flatpak).
+func cupsCommand(ctx context.Context, name string, args ...string) *exec.Cmd {
+	if os.Getenv("FLATPAK_ID") != "" {
+		return exec.CommandContext(ctx, "flatpak-spawn", append([]string{"--host", name}, args...)...)
+	}
+	return exec.CommandContext(ctx, name, args...)
+}
+
 func (cupsSpooler) queues() ([]string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "lpstat", "-e").Output()
+	out, err := cupsCommand(ctx, "lpstat", "-e").Output()
 	if errors.Is(err, exec.ErrNotFound) {
 		return nil, errors.New("CUPS non è installato (comando lpstat assente)")
 	}
@@ -42,7 +52,7 @@ func (cupsSpooler) write(queue, job string, data []byte) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	// -o raw: CUPS hands the ZPL to the printer as-is, without running a driver filter.
-	cmd := exec.CommandContext(ctx, "lp", "-d", queue, "-t", job, "-o", "raw")
+	cmd := cupsCommand(ctx, "lp", "-d", queue, "-t", job, "-o", "raw")
 	cmd.Stdin = bytes.NewReader(data)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

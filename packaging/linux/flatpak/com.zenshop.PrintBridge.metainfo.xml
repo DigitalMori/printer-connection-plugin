@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.zenshop.PrintBridge</id>
+  <name>ZenShop Print Bridge</name>
+  <summary>Bridge di stampa etichette per ZenShop</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-only</project_license>
+  <description>
+    <p>Resta in background con un'icona nella barra di stato e invia le etichette ZPL alle stampanti di
+      rete o USB per il backoffice ZenShop.</p>
+  </description>
+  <launchable type="desktop-id">com.zenshop.PrintBridge.desktop</launchable>
+  <developer id="com.zenshop">
+    <name>ZenShop</name>
+  </developer>
+</component>

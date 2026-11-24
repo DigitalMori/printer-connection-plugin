@@ -42,10 +42,15 @@ solo il pannello. Il log è in `printbridge.log`, nella stessa cartella di `conf
 | macOS (Apple Silicon e Intel) | `ZenShopPrintBridge-X.Y.Z-macos-universal.dmg` | Trascina l'app in Applicazioni e aprila. Non è firmata: al primo avvio macOS la blocca, quindi Impostazioni di Sistema → Privacy e sicurezza → **Apri comunque**. |
 | Debian/Ubuntu | `zenshop-printbridge_X.Y.Z_amd64.deb` / `_arm64.deb` | `sudo apt install ./zenshop-printbridge_….deb`, poi avvialo dal menu delle applicazioni. |
 | Fedora/openSUSE | `zenshop-printbridge-X.Y.Z-1.x86_64.rpm` / `.aarch64.rpm` | `sudo dnf install ./zenshop-printbridge-….rpm`, poi avvialo dal menu delle applicazioni. |
+| Linux (binario) | `printbridge-linux-amd64` / `printbridge-linux-arm64` | Eseguibile senza installazione, anche per server: `printbridge -headless`. |
+| Linux (AppImage) | `ZenShopPrintBridge-X.Y.Z-linux-x86_64.AppImage` / `…-aarch64.AppImage` | Rendilo eseguibile (`chmod +x`) e avvialo. Tienilo in una cartella fissa (es. `~/Applicazioni`): l'avvio all'accesso punta a quel file. |
+| Linux (Flatpak) | `ZenShopPrintBridge-X.Y.Z-linux-x86_64.flatpak` / `…-aarch64.flatpak` | `flatpak install --user ./ZenShopPrintBridge-….flatpak` (scarica da Flathub il runtime se manca), poi avvialo dal menu delle applicazioni. |
 
 - **Linux, icona di stato:** GNOME mostra l'icona solo con l'estensione "AppIndicator and KStatusNotifierItem
   Support" (già attiva su Ubuntu). Senza, il bridge funziona lo stesso: il pannello è su `http://127.0.0.1:9180`.
 - **Server o terminale:** `printbridge -headless` avvia il bridge senza icona.
+- **Flatpak e stampanti USB:** `lpstat`/`lp` girano sul sistema (`flatpak-spawn --host`), quindi il Flatpak
+  chiede il permesso `org.freedesktop.Flatpak`: in pratica può eseguire comandi fuori dal sandbox.
 - **Disinstallare su macOS e Linux:** togli prima la spunta da "Avvia all'accesso" (oppure cancella
   `~/Library/LaunchAgents/com.zenshop.printbridge.plist` / `~/.config/autostart/zenshop-printbridge.desktop`).
   Su Windows lo fa il programma di disinstallazione.
@@ -57,7 +62,9 @@ stato su macOS richiede cgo. In locale (Linux e Windows, x86_64 e ARM64, in `dis
     cd bridge && ./build.sh 1.2.0
 
 - macOS (solo su un Mac): `packaging/macos/build-app.sh 1.2.0`
-- Pacchetti Linux: [packaging/linux/nfpm.yaml](packaging/linux/nfpm.yaml) (istruzioni nel file)
+- Pacchetti `.deb`/`.rpm`: [packaging/linux/nfpm.yaml](packaging/linux/nfpm.yaml) (istruzioni nel file)
+- AppImage: [packaging/linux/appimage.sh](packaging/linux/appimage.sh) (serve `appimagetool`)
+- Flatpak: [packaging/linux/flatpak/com.zenshop.PrintBridge.yml](packaging/linux/flatpak/com.zenshop.PrintBridge.yml) (comandi nel file)
 - Installer Windows: [packaging/windows/printbridge.iss](packaging/windows/printbridge.iss) (Inno Setup 6)
 - Icone: `python3 tools/make_icons.py`
 

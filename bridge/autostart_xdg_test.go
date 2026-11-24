@@ -11,6 +11,8 @@ import (
 
 func TestXDGAutostartTogglesTheDesktopEntry(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("FLATPAK_ID", "")
+	t.Setenv("APPIMAGE", "")
 	a := newAutostart()
 	if a.Enabled() {
 		t.Fatal("enabled before being turned on")
@@ -32,5 +34,23 @@ func TestXDGAutostartTogglesTheDesktopEntry(t *testing.T) {
 	}
 	if err := a.SetEnabled(false); err != nil {
 		t.Fatalf("turning off twice must not fail: %v", err)
+	}
+}
+
+func TestLaunchCommandForAppImageAndFlatpak(t *testing.T) {
+	t.Setenv("FLATPAK_ID", "")
+	t.Setenv("APPIMAGE", "/home/u/Apps/ZenShop Print Bridge.AppImage")
+	if got, _ := launchCommand(); got != `"/home/u/Apps/ZenShop Print Bridge.AppImage"` {
+		t.Fatalf("AppImage: %s", got)
+	}
+	t.Setenv("FLATPAK_ID", "com.zenshop.PrintBridge")
+	if got, _ := launchCommand(); got != `flatpak run "com.zenshop.PrintBridge"` {
+		t.Fatalf("Flatpak: %s", got)
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".var", "app", "com.zenshop.PrintBridge", "config"))
+	if path, _ := xdgAutostartPath(); path != filepath.Join(home, ".config", "autostart", "zenshop-printbridge.desktop") {
+		t.Fatalf("Flatpak entry must go to the host autostart dir, got %s", path)
 	}
 }

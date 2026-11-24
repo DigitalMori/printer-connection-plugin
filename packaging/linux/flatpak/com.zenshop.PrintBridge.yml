@@ -1,0 +1,43 @@
+# Flatpak of the ZenShop print bridge. It packages the prebuilt static binary (dist/printbridge-linux-*),
+# so no Go SDK is needed:
+#   flatpak-builder --arch=x86_64 --install-deps-from=flathub --repo=repo build packaging/linux/flatpak/com.zenshop.PrintBridge.yml
+#   flatpak build-bundle --arch=x86_64 --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo repo out.flatpak com.zenshop.PrintBridge
+app-id: com.zenshop.PrintBridge
+runtime: org.freedesktop.Platform
+runtime-version: "25.08"
+sdk: org.freedesktop.Sdk
+command: zenshop-printbridge
+finish-args:
+  # Local panel/API on 127.0.0.1 and raw TCP to network label printers.
+  - --share=network
+  # Status bar icon (StatusNotifierItem over the session bus).
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --own-name=org.kde.StatusNotifierItem-*
+  # USB printers: lpstat/lp run on the host (flatpak-spawn --host), where CUPS and its queues are.
+  - --talk-name=org.freedesktop.Flatpak
+  # "Avvia all'accesso": the entry goes to the host's ~/.config/autostart.
+  - --filesystem=xdg-config/autostart:create
+modules:
+  - name: zenshop-printbridge
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 printbridge /app/bin/zenshop-printbridge
+      - install -Dm644 zenshop-printbridge.desktop /app/share/applications/com.zenshop.PrintBridge.desktop
+      - sed -i 's/^Icon=.*/Icon=com.zenshop.PrintBridge/' /app/share/applications/com.zenshop.PrintBridge.desktop
+      - install -Dm644 icon.png /app/share/icons/hicolor/512x512/apps/com.zenshop.PrintBridge.png
+      - install -Dm644 com.zenshop.PrintBridge.metainfo.xml /app/share/metainfo/com.zenshop.PrintBridge.metainfo.xml
+    sources:
+      - type: file
+        path: ../../../dist/printbridge-linux-amd64
+        dest-filename: printbridge
+        only-arches: [x86_64]
+      - type: file
+        path: ../../../dist/printbridge-linux-arm64
+        dest-filename: printbridge
+        only-arches: [aarch64]
+      - type: file
+        path: ../zenshop-printbridge.desktop
+      - type: file
+        path: ../../../bridge/assets/icon.png
+      - type: file
+        path: com.zenshop.PrintBridge.metainfo.xml

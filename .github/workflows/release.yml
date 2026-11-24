@@ -49,7 +49,7 @@ jobs:
             echo "release=true" >> "$GITHUB_OUTPUT"
           fi
 
-  # ---- print bridge: Linux binaries + .deb/.rpm (amd64, arm64) ----
+  # ---- print bridge: Linux binaries, .deb/.rpm and AppImages (x86_64, aarch64) ----
   linux:
     needs: check
     if: needs.check.outputs.release == 'true'
@@ -82,10 +82,57 @@ jobs:
               envsubst '${VERSION} ${ARCH} ${BINARY}' < packaging/linux/nfpm.yaml > "$RUNNER_TEMP/nfpm.yaml"
             for format in deb rpm; do nfpm pkg -f "$RUNNER_TEMP/nfpm.yaml" -p "$format" -t dist/; done
           done
+      - name: Build AppImages
+        run: |
+          export APPIMAGETOOL="$RUNNER_TEMP/appimagetool"
+          curl -fsSL -o "$APPIMAGETOOL" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x "$APPIMAGETOOL"
+          for arch in amd64 arm64; do
+            packaging/linux/appimage.sh "$arch" "$VERSION" "dist/printbridge-linux-$arch"
+          done
       - uses: actions/upload-artifact@v4
         with:
-          name: linux
+          name: release-linux
           path: dist/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-binaries # input of the Flatpak job
+          path: dist/printbridge-linux-*
+
+  # ---- print bridge: Flatpak bundles (x86_64, aarch64; aarch64 through QEMU) ----
+  flatpak:
+    needs: [check, linux]
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        arch: [x86_64, aarch64]
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-binaries
+          path: dist
+      - name: Install flatpak-builder
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q flatpak flatpak-builder
+          if [ "$ARCH" != x86_64 ]; then sudo apt-get install -y -q qemu-user-static binfmt-support; fi
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+      - name: Build bundle
+        run: |
+          chmod +x dist/printbridge-linux-*
+          flatpak-builder --user --arch="$ARCH" --install-deps-from=flathub --disable-rofiles-fuse \
+            --force-clean --repo=repo build packaging/linux/flatpak/com.zenshop.PrintBridge.yml
+          mkdir -p out
+          flatpak build-bundle --arch="$ARCH" --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+            repo "out/ZenShopPrintBridge-$VERSION-linux-$ARCH.flatpak" com.zenshop.PrintBridge
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-flatpak-${{ matrix.arch }}
+          path: out/*.flatpak
 
   # ---- print bridge: Windows installers (x64, arm64) ----
   windows:
@@ -124,7 +171,7 @@ jobs:
           rm dist/printbridge-windows-*.exe
       - uses: actions/upload-artifact@v4
         with:
-          name: windows
+          name: release-windows
           path: dist/*
 
   # ---- print bridge: macOS app (universal) in a .dmg ----
@@ -144,7 +191,7 @@ jobs:
         run: packaging/macos/build-app.sh "$VERSION"
       - uses: actions/upload-artifact@v4
         with:
-          name: macos
+          name: release-macos
           path: dist/*.dmg
 
   # ---- ZenShop plugin: signed zip ----
@@ -179,18 +226,19 @@ jobs:
           python3 tools/plugin_package.py pack label_printer dist/label_printer.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: plugin
+          name: release-plugin
           path: dist/label_printer.zip
 
   # ---- one release with everything ----
   release:
-    needs: [check, linux, windows, macos, plugin]
+    needs: [check, linux, flatpak, windows, macos, plugin]
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ needs.check.outputs.version }}
     steps:
       - uses: actions/download-artifact@v4
         with:
+          pattern: release-*
           path: dist
           merge-multiple: true
       - name: Checksums
