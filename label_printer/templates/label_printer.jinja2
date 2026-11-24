@@ -38,9 +38,10 @@
       </div>
       {% call ui.select('lpPrinter', label=_('Printer')) %}{% endcall %}
 
-      <div id="lpPreviewBox" class="relative w-full bg-white rounded-md overflow-hidden" style="aspect-ratio: 40 / 30">
+      {# Fixed colours: the backoffice theme remaps Tailwind's white, but a label preview is always white paper. #}
+      <div id="lpPreviewBox" class="relative w-full rounded-md overflow-hidden" style="aspect-ratio: 40 / 30; background: #fff">
         <div id="lpPreview" role="img" class="absolute inset-0"></div>
-        <p id="lpPreviewMsg" class="absolute inset-0 flex items-center justify-center text-center text-sm text-slate-500 px-4" aria-live="polite"></p>
+        <p id="lpPreviewMsg" class="absolute inset-0 flex items-center justify-center text-center text-sm px-4" style="color: #64748b" aria-live="polite"></p>
       </div>
 
       <div class="grid grid-cols-3 gap-3">
