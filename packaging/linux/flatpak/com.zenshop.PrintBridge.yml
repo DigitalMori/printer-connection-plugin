@@ -10,9 +10,10 @@ command: zenshop-printbridge
 finish-args:
   # Local panel/API on 127.0.0.1 and raw TCP to network label printers.
   - --share=network
-  # Status bar icon (StatusNotifierItem over the session bus).
+  # Status bar icon (StatusNotifierItem over the session bus). The icon owns
+  # org.kde.StatusNotifierItem-<pid>-<n>; Flatpak only accepts a wildcard as a whole last element.
   - --talk-name=org.kde.StatusNotifierWatcher
-  - --own-name=org.kde.StatusNotifierItem-*
+  - --own-name=org.kde.*
   # USB printers: lpstat/lp run on the host (flatpak-spawn --host), where CUPS and its queues are.
   - --talk-name=org.freedesktop.Flatpak
   # "Avvia all'accesso": the entry goes to the host's ~/.config/autostart.
