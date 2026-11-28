@@ -5,7 +5,7 @@ from app.core.plugin_contracts import BasePlugin
 
 PERMISSION = "label_printer:use"
 PAGE_SLUG = "labels"
-BRIDGE_ORIGIN = "http://127.0.0.1:9180"  # must match BRIDGE in templates/label_printer.jinja2
+BRIDGE_ORIGIN = "http://127.0.0.1:9180"  # must match BRIDGE in static/labels.js
 
 
 class LabelPrinterPlugin(BasePlugin):
@@ -18,7 +18,7 @@ class LabelPrinterPlugin(BasePlugin):
 
     id = "label_printer"
     name = "Label Printer"
-    version = "1.3.3"
+    version = "1.4.0"
     description = "Prints product labels (EAN-13 / Code 128 / QR) on a thermal label printer connected to the local browser."
     author = "ZenShop"
 

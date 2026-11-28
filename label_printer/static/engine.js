@@ -1,4 +1,4 @@
-/* Label engine: pure functions (no DOM, no network). Included inline by label_printer.jinja2. */
+/* Label engine: pure functions (no DOM, no network). Served from the plugin static folder before labels.js. */
 const LabelEngine = (function () {
   "use strict";
 

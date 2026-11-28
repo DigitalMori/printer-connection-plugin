@@ -1,0 +1,9 @@
+/* Label printer page: print-only area and preview sizing. */
+#lpPrintArea { display: none; }
+@media print {
+  body > *:not(#lpPrintArea) { display: none !important; }
+  #lpPrintArea { display: block !important; }
+  #lpPrintArea svg { display: block; page-break-after: always; break-after: page; }
+}
+#lpPreview svg { display: block; width: 100%; height: 100%; }
+#lpList { max-height: calc(100vh - 15rem); }

@@ -9,25 +9,45 @@ Voce "Stampa etichette" nel menu del backoffice. La logica di stampa gira nel **
 | USB diretta | ZPL/BPL-Z via WebUSB | Chrome/Edge/Chromium |
 | Stampante di sistema | Finestra di stampa del browser | Qualsiasi browser |
 
+## Installazione del plugin dal Workshop (consigliata)
+In ZenShop: Backoffice → **Plugin** → **Workshop**, cerca **Label Printer**, installalo e abilitalo. Il Workshop
+ufficiale è già configurato nel core: non serve nessuna chiave. Permesso: `label_printer:use`.
+
 ## Release
 A ogni push su `main`, [.github/workflows/release.yml](.github/workflows/release.yml) legge `version` in
 `label_printer/plugin.py`: se il tag `vX.Y.Z` non esiste ancora, compila il bridge per tutti i sistemi,
 firma e impacchetta il plugin, crea il tag e pubblica la release (con `SHA256SUMS`). Se esiste già, non fa nulla.
 
-Per pubblicare: aumenta `version = "X.Y.Z"` in `label_printer/plugin.py`, fai commit e push su `main`.
+Per pubblicare: aumenta `version = "X.Y.Z"` in `label_printer/plugin.py` (e il `?v=` degli asset in
+`label_printer/templates/label_printer.jinja2`), fai commit e push su `main`. **Non creare il tag a mano**: lo crea
+il workflow, e se esiste già salta la release.
 Il workflow si può anche avviare a mano dalla tab Actions ("Run workflow").
 
 Configurazione del repository GitHub (una volta sola):
 - secret `PLUGIN_SIGNING_KEY`: contenuto di `~/plugin_signing_key.pem` (chiave privata Ed25519);
 - variabile `PLUGIN_PUBLIC_KEY` (facoltativa): la chiave pubblica in esadecimale, per bloccare release firmate con la chiave sbagliata.
 
+### Pubblicazione sul Workshop
+Il Workshop pubblica direttamente da questo repository (firma formato 4: repository + commit, nessuna chiave autore).
+- Una sola volta: nella dashboard del Workshop collega GitHub e questo repository, cartella del plugin
+  `label_printer`, id `label_printer`.
+- Dopo ogni release: importa il tag `vX.Y.Z` creato dal workflow. Il Workshop lo fissa al commit, impacchetta solo
+  `label_printer/` (bridge, packaging e test restano fuori; `signature.sig` viene ignorato) e lo manda in revisione.
+
 ## Plugin (`label_printer/`)
-Firma e pacchetto in locale (serve `pip install cryptography`, non serve ZenShop):
+JavaScript e CSS della pagina sono file in `label_printer/static/` (`engine.js`, `labels.js`, `labels.css`), serviti
+dal core su `/plugins/label_printer/static/...` solo con il plugin abilitato: nessuno script inline. I testi tradotti
+arrivano agli script da un blocco JSON (`#lpMessages`) nel template. Nessuna dipendenza Python (nessun `requirements.txt`).
+
+Installazione manuale (zip firmato, per negozi senza Workshop). Firma e pacchetto in locale (serve `pip install cryptography`, non serve ZenShop):
 
     python3 tools/plugin_package.py sign label_printer --key ~/plugin_signing_key.pem
     python3 tools/plugin_package.py pack label_printer label_printer.zip
 
 Poi Backoffice → Plugin → carica `label_printer.zip`. Per prove locali: `./install.sh /percorso/a/ZenShop`.
+
+Test: installa il plugin con `./install.sh /percorso/a/ZenShop`, copia `tests/test_label_printer_plugin.py` in
+`ZenShop/tests/` ed esegui pytest (con `ENVIRONMENT=development`).
 
 ## Bridge (`bridge/`, Go)
 Programma che resta in background con un'icona nella barra di stato (barra dei menu su macOS, area di
@@ -114,7 +134,8 @@ Le impostazioni del bridge si aprono dall'icona (Impostazioni…): per stampare 
 
 ## Limiti noti
 - macOS/Windows: installer non firmati → avviso Gatekeeper/SmartScreen al primo avvio.
-- Richiede ZenShop con il supporto a `loopback_origins` per le pagine dei plugin.
+- Richiede ZenShop con il supporto a `loopback_origins` per le pagine dei plugin e con il route degli asset statici
+  dei plugin (`/plugins/<plugin>/static/`).
 - Safari potrebbe convertire in `https` le chiamate a `127.0.0.1` (per via di `upgrade-insecure-requests`):
   usare Chrome, Edge o Firefox.
 - La ricerca usa `/api/v1/products/sellable-items` (permesso `products:read`), disponibile da ZenShop con
